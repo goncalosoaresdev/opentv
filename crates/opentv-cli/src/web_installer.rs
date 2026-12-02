@@ -40,8 +40,14 @@ pub fn serve_web_installer(port: u16) -> Result<(), Box<dyn std::error::Error>> 
 struct StickRequest {
     address: String,
     debloat: bool,
+    #[serde(default = "default_true")]
+    adblock_dns: bool,
     restore: bool,
     dry_run: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Deserialize)]
@@ -105,7 +111,13 @@ fn handle_installer_request(mut stream: TcpStream) -> std::io::Result<()> {
                     br#"{"ok":false,"message":"Invalid payload"}"#,
                 );
             };
-            let res = deploy_stick(&req.address, req.debloat, req.restore, req.dry_run);
+            let res = deploy_stick(
+                &req.address,
+                req.debloat,
+                req.adblock_dns,
+                req.restore,
+                req.dry_run,
+            );
             let payload = serde_json::json!({
                 "ok": res.success,
                 "message": res.message,
@@ -679,6 +691,13 @@ const WEB_INSTALLER_HTML: &str = r#"<!doctype html>
               <div class="switch on" id="sw-debloat"></div>
             </div>
           </div>
+          <div class="tv-row clickable" onclick="toggleSwitch('sw-dns')">
+            <span class="row-title">Ad &amp; Tracker Blocker DNS</span>
+            <div style="display:flex;align-items:center;gap:14px">
+              <span class="row-meta">Private DNS • 0 MB RAM</span>
+              <div class="switch on" id="sw-dns"></div>
+            </div>
+          </div>
           <div class="tv-row clickable" onclick="toggleSwitch('sw-dry')">
             <span class="row-title">Dry-Run Preview</span>
             <div style="display:flex;align-items:center;gap:14px">
@@ -879,13 +898,14 @@ function pickStickIp(ip, name) {
 async function deployStick(restore) {
   const ip = document.getElementById(restore ? 'restoreIp' : 'stickIp').value.trim();
   const debloat = document.getElementById('sw-debloat').classList.contains('on');
+  const adblock_dns = document.getElementById('sw-dns').classList.contains('on');
   const dry_run = document.getElementById('sw-dry').classList.contains('on');
   setFeed('busy', restore ? `Restoring stock packages on ${ip}...` : `Deploying OpenTV Shell to ${ip}...`);
   try {
     const res = await fetch('/api/deploy-stick', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ address: ip, debloat, restore, dry_run })
+      body: JSON.stringify({ address: ip, debloat, adblock_dns, restore, dry_run })
     });
     const data = await res.json();
     setFeed(data.ok ? 'ok' : 'err', data.message, data.steps || []);

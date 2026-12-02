@@ -70,8 +70,11 @@ enum Commands {
         #[arg(short, long)]
         package: Option<String>,
         /// Apply safe, reversible bloatware cleanup on Android/Fire sticks (keeps Widevine L1!)
-        #[arg(long, default_value_t = true)]
+        #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
         debloat: bool,
+        /// Enable zero-RAM OS-wide Ad & Tracker Blocker via Private DNS (dns.adguard-dns.com)
+        #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+        adblock_dns: bool,
         /// Undo debloat and restore stock launcher/packages on a stick
         #[arg(long)]
         restore: bool,
@@ -139,6 +142,7 @@ fn main() {
             pi,
             package,
             debloat,
+            adblock_dns,
             restore,
             dry_run,
         } => cmd_deploy(
@@ -146,6 +150,7 @@ fn main() {
             pi.as_deref(),
             package.as_deref(),
             debloat,
+            adblock_dns,
             restore,
             dry_run,
         ),
@@ -171,11 +176,12 @@ fn cmd_deploy(
     pi: Option<&str>,
     package: Option<&str>,
     debloat: bool,
+    adblock_dns: bool,
     restore: bool,
     dry_run: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(addr) = stick {
-        let res = deploy::deploy_stick(addr, debloat, restore, dry_run);
+        let res = deploy::deploy_stick(addr, debloat, adblock_dns, restore, dry_run);
         for step in &res.steps {
             println!("  • {step}");
         }

@@ -62,6 +62,7 @@ public final class OpenTvView extends View {
 
     private static final int ZONE_MAIN_RAIL = 0;
     private static final int ZONE_UTIL_RAIL = 1;
+    private static final String DEFAULT_ADBLOCK_DNS = "dns.adguard-dns.com";
 
     static final class RailApp {
         final String id;
@@ -726,6 +727,7 @@ public final class OpenTvView extends View {
                 : "Tap OK to free RAM";
 
         settingsItems.add(new SettingOption("companion", "Phone Wallpaper & Remote", companionUrl.isEmpty() ? "Starting..." : companionUrl));
+        settingsItems.add(new SettingOption("adblock_dns", "Ad & Tracker Blocker (DNS)", getAdblockDnsLabel()));
         settingsItems.add(new SettingOption("close_apps", "Close Background Apps", ramLabel));
         settingsItems.add(new SettingOption("reset_wp", "Wallpaper Mode", wpState + "  (OK to reset)"));
         settingsItems.add(new SettingOption("android_settings", "Android TV Settings", "System, Wi-Fi, Bluetooth"));
@@ -835,6 +837,8 @@ public final class OpenTvView extends View {
                     String id = settingsItems.get(settingsIndex).id;
                     if ("reset_wp".equals(id)) {
                         clearWallpaper();
+                    } else if ("adblock_dns".equals(id)) {
+                        toggleAdblockDns();
                     } else if ("close_apps".equals(id)) {
                         closeBackgroundApps();
                     } else if ("android_settings".equals(id)) {
@@ -912,6 +916,42 @@ public final class OpenTvView extends View {
             }
         } else {
             showToast(name + " is not installed on this stick");
+        }
+    }
+
+    private String getAdblockDnsLabel() {
+        try {
+            String mode = Settings.Global.getString(getContext().getContentResolver(), "private_dns_mode");
+            String host = Settings.Global.getString(getContext().getContentResolver(), "private_dns_specifier");
+            if ("hostname".equals(mode) && host != null && !host.isEmpty()) {
+                return "ON ✓ (" + host + ")  • OK to toggle";
+            }
+        } catch (Throwable ignored) {
+        }
+        return "OFF  • OK to enable (" + DEFAULT_ADBLOCK_DNS + ")";
+    }
+
+    private void toggleAdblockDns() {
+        try {
+            String mode = Settings.Global.getString(getContext().getContentResolver(), "private_dns_mode");
+            String host = Settings.Global.getString(getContext().getContentResolver(), "private_dns_specifier");
+            boolean currentlyOn = "hostname".equals(mode) && host != null && !host.isEmpty();
+            if (currentlyOn) {
+                Settings.Global.putString(getContext().getContentResolver(), "private_dns_mode", "opportunistic");
+                Settings.Global.putString(getContext().getContentResolver(), "private_dns_specifier", "");
+                rebuildSettings();
+                showToast("Ad & Tracker Blocker DNS turned OFF");
+            } else {
+                Settings.Global.putString(getContext().getContentResolver(), "private_dns_mode", "hostname");
+                Settings.Global.putString(getContext().getContentResolver(), "private_dns_specifier", DEFAULT_ADBLOCK_DNS);
+                rebuildSettings();
+                showToast("Ad & Tracker Blocker DNS ON (" + DEFAULT_ADBLOCK_DNS + ")");
+            }
+            invalidate();
+        } catch (SecurityException se) {
+            showToast("Re-run `opentv deploy --stick` to enable remote DNS toggle");
+        } catch (Throwable e) {
+            showToast("Could not update Private DNS setting");
         }
     }
 
@@ -1339,10 +1379,10 @@ public final class OpenTvView extends View {
         canvas.drawColor(Color.argb(145, 6, 6, 10));
 
         float left = 96f * sx;
-        float rowW = 960f * sx;
-        float rowH = 84f * sy;
-        float gap = 14f * sy;
-        float headerY = 190f * sy;
+        float rowW = 980f * sx;
+        float rowH = 76f * sy;
+        float gap = 12f * sy;
+        float headerY = 166f * sy;
 
         drawCachedIcon(canvas, "settings", null, left + 26f * sx, headerY - 18f * sy, 48f * sy, 255);
         textPaint.setTypeface(tfBold);

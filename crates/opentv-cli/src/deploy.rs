@@ -10,11 +10,15 @@ pub struct StickDeployResult {
     pub message: String,
 }
 
+/// Default zero-RAM DNS-over-TLS ad & tracker blocking server (AdGuard DNS).
+pub const DEFAULT_ADBLOCK_DNS: &str = "dns.adguard-dns.com";
+
 /// Zero-Flash deployment over Wi-Fi ADB for locked Android TV / Google TV / Fire TV / Onn sticks.
 /// Keeps 4K Widevine L1 DRM 100% intact and is fully reversible with `restore = true`.
 pub fn deploy_stick(
     address: &str,
     debloat: bool,
+    adblock_dns: bool,
     restore: bool,
     dry_run: bool,
 ) -> StickDeployResult {
@@ -150,6 +154,9 @@ pub fn deploy_stick(
             steps.push(format!(
                 "[dry-run] adb -s {target} shell cmd role remove-role-holder android.app.role.HOME org.opentv.shell"
             ));
+            steps.push(format!(
+                "[dry-run] adb -s {target} shell settings put global private_dns_mode opportunistic"
+            ));
         } else {
             let _ = run_cmd(
                 "adb",
@@ -164,6 +171,32 @@ pub fn deploy_stick(
                     "org.opentv.shell",
                 ],
             );
+            let _ = run_cmd(
+                "adb",
+                &[
+                    "-s",
+                    &target,
+                    "shell",
+                    "settings",
+                    "put",
+                    "global",
+                    "private_dns_mode",
+                    "opportunistic",
+                ],
+            );
+            let _ = run_cmd(
+                "adb",
+                &[
+                    "-s",
+                    &target,
+                    "shell",
+                    "settings",
+                    "delete",
+                    "global",
+                    "private_dns_specifier",
+                ],
+            );
+            steps.push("Restored system Private DNS to automatic (opportunistic).".into());
         }
         return StickDeployResult {
             steps,
@@ -210,6 +243,14 @@ pub fn deploy_stick(
 
     steps.push("Trimming background app caches...".into());
     if dry_run {
+        if adblock_dns {
+            steps.push(format!(
+                "[dry-run] adb -s {target} shell settings put global private_dns_mode hostname"
+            ));
+            steps.push(format!(
+                "[dry-run] adb -s {target} shell settings put global private_dns_specifier {DEFAULT_ADBLOCK_DNS}"
+            ));
+        }
         steps.push(format!(
             "[dry-run] adb -s {target} shell pm trim-caches 128M"
         ));
@@ -254,7 +295,56 @@ pub fn deploy_stick(
                     }
                 }
 
-                // Step 4: Set OpenTV as Default Home launcher (Home button opens OpenTV!)
+                // Step 4: Configure zero-RAM Private DNS Ad & Tracker Blocker (ON by default!)
+                let _ = run_cmd(
+                    "adb",
+                    &[
+                        "-s",
+                        &target,
+                        "shell",
+                        "pm",
+                        "grant",
+                        "org.opentv.shell",
+                        "android.permission.WRITE_SECURE_SETTINGS",
+                    ],
+                );
+                if adblock_dns {
+                    let ok_mode = run_cmd(
+                        "adb",
+                        &[
+                            "-s",
+                            &target,
+                            "shell",
+                            "settings",
+                            "put",
+                            "global",
+                            "private_dns_mode",
+                            "hostname",
+                        ],
+                    )
+                    .is_ok();
+                    let ok_host = run_cmd(
+                        "adb",
+                        &[
+                            "-s",
+                            &target,
+                            "shell",
+                            "settings",
+                            "put",
+                            "global",
+                            "private_dns_specifier",
+                            DEFAULT_ADBLOCK_DNS,
+                        ],
+                    )
+                    .is_ok();
+                    if ok_mode && ok_host {
+                        steps.push(format!(
+                            "✓ Enabled OS-wide Ad & Tracker Blocker DNS ({DEFAULT_ADBLOCK_DNS}, 0 MB RAM)!"
+                        ));
+                    }
+                }
+
+                // Step 5: Set OpenTV as Default Home launcher (Home button opens OpenTV!)
                 let _ = run_cmd(
                     "adb",
                     &[
