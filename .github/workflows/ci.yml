@@ -1,9 +1,8 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -59,8 +58,6 @@ jobs:
 
   rust-macos:
     name: Rust Build & Test (macOS Apple Silicon)
-    # Run on PRs & manual triggers so rapid pushes to main aren't blocked by GitHub macOS arm64 runner capacity
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
