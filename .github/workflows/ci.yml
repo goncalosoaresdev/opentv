@@ -17,8 +17,9 @@ jobs:
   rust-linux:
     name: Rust Lint, Test & Minimal Features (Linux)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Linux graphics/windowing headers
         run: |
@@ -58,9 +59,12 @@ jobs:
 
   rust-macos:
     name: Rust Build & Test (macOS Apple Silicon)
+    # Run on PRs & manual triggers so rapid pushes to main aren't blocked by GitHub macOS arm64 runner capacity
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -72,14 +76,15 @@ jobs:
   android-shell:
     name: Android TV Shell APK + Blade Bundle (GLES 2.0+)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
@@ -94,7 +99,7 @@ jobs:
           unzip -l android/opentv-shell/dist/opentv-shell.apk | grep "assets/opentv.bundle.json"
 
       - name: Upload opentv-shell.apk artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: opentv-shell-apk
           path: android/opentv-shell/dist/opentv-shell.apk
