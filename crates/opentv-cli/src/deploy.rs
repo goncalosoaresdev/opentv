@@ -146,6 +146,25 @@ pub fn deploy_stick(
                 restored_count += 1;
             }
         }
+        if dry_run {
+            steps.push(format!(
+                "[dry-run] adb -s {target} shell cmd role remove-role-holder android.app.role.HOME org.opentv.shell"
+            ));
+        } else {
+            let _ = run_cmd(
+                "adb",
+                &[
+                    "-s",
+                    &target,
+                    "shell",
+                    "cmd",
+                    "role",
+                    "remove-role-holder",
+                    "android.app.role.HOME",
+                    "org.opentv.shell",
+                ],
+            );
+        }
         return StickDeployResult {
             steps,
             success: true,
@@ -235,7 +254,39 @@ pub fn deploy_stick(
                     }
                 }
 
-                // Step 4: Launch OpenTV live on the TV screen!
+                // Step 4: Set OpenTV as Default Home launcher (Home button opens OpenTV!)
+                let _ = run_cmd(
+                    "adb",
+                    &[
+                        "-s",
+                        &target,
+                        "shell",
+                        "cmd",
+                        "role",
+                        "add-role-holder",
+                        "android.app.role.HOME",
+                        "org.opentv.shell",
+                    ],
+                );
+                if run_cmd(
+                    "adb",
+                    &[
+                        "-s",
+                        &target,
+                        "shell",
+                        "cmd",
+                        "package",
+                        "set-home-activity",
+                        "org.opentv.shell/.MainActivity",
+                    ],
+                )
+                .is_ok()
+                {
+                    steps
+                        .push("✓ Set OpenTV as Default Home launcher (Home button active)!".into());
+                }
+
+                // Step 5: Launch OpenTV live on the TV screen!
                 match run_cmd(
                     "adb",
                     &[

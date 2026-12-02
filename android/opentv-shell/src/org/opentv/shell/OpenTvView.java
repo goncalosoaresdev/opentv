@@ -620,6 +620,15 @@ public final class OpenTvView extends View {
         }
     }
 
+    public void showToastMessage(String msg) {
+        showToast(msg);
+    }
+
+    public void refreshSettingsState() {
+        rebuildSettings();
+        invalidate();
+    }
+
     private void showToast(String msg) {
         toastMessage = msg;
         toastUntilMs = SystemClock.uptimeMillis() + 2600L;
@@ -711,7 +720,17 @@ public final class OpenTvView extends View {
         settingsItems.add(new SettingOption("companion", "Phone Wallpaper & Remote", companionUrl.isEmpty() ? "Starting..." : companionUrl));
         settingsItems.add(new SettingOption("reset_wp", "Wallpaper Mode", wpState + "  (OK to reset)"));
         settingsItems.add(new SettingOption("android_settings", "Android TV Settings", "System, Wi-Fi, Bluetooth"));
-        settingsItems.add(new SettingOption("default_home", "Set OpenTV as Default Home", "Open Launcher Picker"));
+        String homeValue = "Open Launcher Picker";
+        if (getContext() instanceof MainActivity) {
+            MainActivity act = (MainActivity) getContext();
+            String curPkg = act.getCurrentDefaultHomePackage();
+            if (getContext().getPackageName().equals(curPkg)) {
+                homeValue = "Active ✓ (Home button opens OpenTV)";
+            } else {
+                homeValue = "Current: " + act.getCurrentDefaultHomeLabel() + "  (OK to switch)";
+            }
+        }
+        settingsItems.add(new SettingOption("default_home", "Set OpenTV as Default Home", homeValue));
         settingsItems.add(new SettingOption("mem", "OpenTV Engine Memory", usedMb + " MB Heap • 60fps GLES"));
         if (!settingsItems.isEmpty() && settingsIndex < settingsItems.size()) {
             settingsItems.get(settingsIndex).focusT = 1f;
@@ -814,11 +833,9 @@ public final class OpenTvView extends View {
                             getContext().startActivity(i);
                         } catch (Throwable ignored) {}
                     } else if ("default_home".equals(id)) {
-                        try {
-                            Intent i = new Intent(Settings.ACTION_HOME_SETTINGS);
-                            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                            getContext().startActivity(i);
-                        } catch (Throwable e) {
+                        if (getContext() instanceof MainActivity) {
+                            ((MainActivity) getContext()).requestDefaultHomeLauncher();
+                        } else {
                             showToast("Open Android Settings → Apps → Default Home");
                         }
                     } else if ("companion".equals(id)) {
