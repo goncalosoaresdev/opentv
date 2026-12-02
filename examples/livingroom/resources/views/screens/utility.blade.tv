@@ -1,0 +1,24 @@
+{{-- Utility Sub-screen (Sources / All Apps / Settings) --}}
+@extends('layouts.tv')
+
+@section('content')
+    <container class="flex-1 w-full justify-center gap-8 pl-6">
+        <row class="flex-row items-center gap-5">
+            <icon :name="$panel.icon" class="w-12 h-12 text-white" />
+            <text class="text-5xl font-bold text-white">{{ $panel.title }}</text>
+        </row>
+
+        <rail key="panel-rail" remember-focus class="flex-col gap-3 w-192">
+            @foreach ($panel.options as $opt)
+                <rail-item
+                    :key="$opt.id"
+                    class="flex-row justify-between items-center gap-8 px-8 py-5 rounded-2xl w-192 bg-white/4 focus:glass focus:bg-white/18 focus:scale-104 transition-spring"
+                    @select="go($opt.route)"
+                >
+                    <text class="text-2xl font-semibold text-white whitespace-nowrap">{{ $opt.label }}</text>
+                    <text class="text-lg text-zinc-300 text-right whitespace-nowrap">{{ $opt.value }}</text>
+                </rail-item>
+            @endforeach
+        </rail>
+    </container>
+@endsection

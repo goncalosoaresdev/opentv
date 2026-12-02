@@ -1,0 +1,27 @@
+{{-- LivingRoom OS — Minimal Ambient Launcher (edit & save to hot-reload live!) --}}
+@extends('layouts.tv')
+
+@section('content')
+    <row class="flex-row justify-between items-center flex-1 w-full pt-8">
+        {{-- Left-Aligned Minimalist App Rail --}}
+        <rail key="main-rail" remember-focus class="flex-col gap-3">
+            @foreach ($apps as $app)
+                <x-rail-item
+                    :app="$app"
+                    @focus="set_focused($app)"
+                    @select="go('/app/' . $app.id)"
+                />
+            @endforeach
+        </rail>
+
+        {{-- Bottom-Right Subtle Utility Rail --}}
+        <rail key="utility-rail" remember-focus class="flex-col gap-2 items-end self-end">
+            @foreach ($utilities as $util)
+                <x-utility-item
+                    :item="$util"
+                    @select="go($util.route)"
+                />
+            @endforeach
+        </rail>
+    </row>
+@endsection

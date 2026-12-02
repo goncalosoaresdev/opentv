@@ -1,0 +1,71 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/opentv-blade",
+    "crates/opentv-core",
+    "crates/opentv-focus",
+    "crates/opentv-assets",
+    "crates/opentv-companion",
+    "crates/opentv-media",
+    "crates/opentv-platform",
+    "crates/opentv-render",
+    "crates/opentv-macros",
+    "crates/opentv",
+    "crates/opentv-cli",
+    "examples/livingroom",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/goncalosoaresdev/opentv"
+
+[workspace.dependencies]
+opentv-blade = { path = "crates/opentv-blade" }
+opentv-core = { path = "crates/opentv-core" }
+opentv-focus = { path = "crates/opentv-focus" }
+opentv-assets = { path = "crates/opentv-assets" }
+opentv-companion = { path = "crates/opentv-companion" }
+opentv-media = { path = "crates/opentv-media" }
+opentv-platform = { path = "crates/opentv-platform" }
+opentv-render = { path = "crates/opentv-render" }
+opentv-macros = { path = "crates/opentv-macros" }
+opentv = { path = "crates/opentv" }
+
+bytemuck = { version = "1.25", features = ["derive"] }
+chrono = "0.4"
+clap = { version = "4.6", features = ["derive"] }
+cosmic-text = "0.19"
+glyphon = "0.12"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+local-ip-address = "0.6"
+notify = "8.0"
+pollster = "0.4"
+proc-macro2 = "1.0"
+qrcode = { version = "0.15", default-features = false }
+quote = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+slotmap = "1.1"
+syn = { version = "2.0", features = ["full"] }
+taffy = "0.16"
+thiserror = "2.0"
+toml = "1.2"
+ureq = "3.5"
+wgpu = "30.0"
+winit = "0.30"
+
+# Dev DX optimization: compile heavy GPU/text/image dependencies at -O2 once
+# while keeping workspace crates fast to recompile (~0.3s incremental builds!)
+[profile.dev.package."*"]
+opt-level = 2
+
+# Production TV OS / Stick profile: minimal binary size + peak bare-metal speed
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

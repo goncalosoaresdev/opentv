@@ -1,0 +1,12 @@
+[package]
+name = "opentv-focus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "10-foot spatial D-pad focus engine, hierarchical focus memory, and smooth camera-follow scrolling for OpenTV"
+
+[dependencies]
+opentv-core.workspace = true
+
+[dev-dependencies]
+opentv-blade.workspace = true

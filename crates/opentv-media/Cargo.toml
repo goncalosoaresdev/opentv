@@ -1,0 +1,9 @@
+[package]
+name = "opentv-media"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Zero-copy hardware video plane and pluggable playback engine (mpv IPC + simulated plane) for OpenTV"
+
+[dependencies]
+serde_json.workspace = true

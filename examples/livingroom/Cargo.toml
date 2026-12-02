@@ -1,0 +1,9 @@
+[package]
+name = "livingroom"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Reference TV OS home screen built with OpenTV and .blade.tv templates"
+
+[dependencies]
+opentv.workspace = true

@@ -1,0 +1,14 @@
+[display]
+virtual_width = 1920
+virtual_height = 1080
+target_fps = 60
+overscan_safe_area = true
+
+[cache]
+max_vram_mb = 96
+max_disk_cache_mb = 256
+max_concurrent_decodes = 2
+
+[companion]
+enabled = true
+port = 8787

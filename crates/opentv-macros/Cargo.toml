@@ -1,0 +1,15 @@
+[package]
+name = "opentv-macros"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Laravel-style proc-macros and compile-time .blade.tv template validation for OpenTV"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+opentv-blade.workspace = true
+proc-macro2.workspace = true
+quote.workspace = true
+syn.workspace = true

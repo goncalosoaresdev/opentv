@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-linux:
+    name: Rust Lint, Test & Minimal Features (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux graphics/windowing headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxcursor-dev \
+            libxi-dev \
+            libxrandr-dev \
+            libfontconfig1-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (zero warnings)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run workspace unit & AOT tests
+        run: cargo test --workspace
+
+      - name: Verify minimal offline builds (--no-default-features)
+        run: |
+          cargo check -p opentv-assets --no-default-features
+          cargo check -p opentv --no-default-features
+
+      - name: Validate reference .blade.tv views
+        run: cargo run -p opentv-cli -- check examples/livingroom/resources/views
+
+  rust-macos:
+    name: Rust Build & Test (macOS Apple Silicon)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build & test core + CLI on macOS
+        run: cargo test -p opentv-blade -p opentv-core -p opentv-focus -p opentv-cli -p opentv
+
+  android-shell:
+    name: Android TV Shell APK + Blade Bundle (GLES 2.0+)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Build opentv CLI
+        run: cargo build --release -p opentv-cli
+
+      - name: Compile .blade.tv bundle & package Android TV APK
+        run: |
+          ./target/release/opentv build:android
+          ls -lh android/opentv-shell/dist/opentv-shell.apk
+          unzip -l android/opentv-shell/dist/opentv-shell.apk | grep "assets/opentv.bundle.json"
+
+      - name: Upload opentv-shell.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: opentv-shell-apk
+          path: android/opentv-shell/dist/opentv-shell.apk
+          retention-days: 14

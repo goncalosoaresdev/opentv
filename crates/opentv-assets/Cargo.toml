@@ -1,0 +1,15 @@
+[package]
+name = "opentv-assets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Off-thread image decoder, pixel-exact resizer, and anti-rot VRAM/disk LRU cache for OpenTV"
+
+[features]
+default = ["remote"]
+# Disable `remote` (`--no-default-features`) on ultra-small bare-metal OS builds to strip ureq/rustls/ring (~2.5 MB savings!)
+remote = ["dep:ureq"]
+
+[dependencies]
+image.workspace = true
+ureq = { workspace = true, optional = true }

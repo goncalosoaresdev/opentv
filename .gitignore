@@ -1,0 +1,8 @@
+/target
+/dist
+android/opentv-shell/build/
+android/opentv-shell/dist/
+android/opentv-shell/assets/opentv.bundle.json
+.DS_Store
+**/*.rs.bk
+examples/*/data/

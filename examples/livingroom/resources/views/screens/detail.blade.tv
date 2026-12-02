@@ -1,0 +1,37 @@
+{{-- App / Channel Launch Screen (Esc / Backspace restores exact rail focus!) --}}
+@extends('layouts.tv')
+
+@section('content')
+    <container class="flex-1 w-full items-start justify-center gap-8 pl-6">
+        <row class="flex-row items-center gap-6">
+            <icon :name="$selected.icon" class="w-16 h-16 text-white" />
+            <container class="gap-2">
+                <text class="text-sm font-semibold text-zinc-300">{{ $selected.category }}</text>
+                <text class="text-5xl font-bold text-white">{{ $selected.name }}</text>
+            </container>
+        </row>
+
+        <text class="text-2xl text-zinc-200 w-180">{{ $selected.tagline }}</text>
+
+        <row class="flex-row gap-5 mt-4">
+            <button
+                key="launch-play"
+                :focus-bg="$selected.pill"
+                class="flex-row items-center gap-4 px-9 py-5 rounded-3xl bg-white/15 glass focus:glass focus:scale-108 transition-spring"
+                @select="go('/play/' . $selected.id)"
+            >
+                <icon name="play" class="w-7 h-7 text-white" />
+                <text class="text-2xl font-bold text-white">Launch Channel</text>
+            </button>
+
+            <button
+                key="launch-back"
+                class="flex-row items-center gap-4 px-8 py-5 rounded-3xl bg-white/10 glass focus:glass focus:bg-white/25 focus:scale-108 transition-spring"
+                @select="back()"
+            >
+                <icon name="back" class="w-6 h-6 text-white" />
+                <text class="text-2xl font-semibold text-white">Back</text>
+            </button>
+        </row>
+    </container>
+@endsection

@@ -1,0 +1,60 @@
+{{-- Zero-Copy Hardware Video Plane Screen (Live Transport HUD) --}}
+<screen :tint="$selected.ambient" class="bg-black p-16 justify-between">
+    <row class="flex-row justify-between items-center w-full">
+        <row class="flex-row items-center gap-5">
+            <icon :name="$selected.icon" class="w-12 h-12 text-white" />
+            <container class="gap-1">
+                <text class="text-sm font-semibold text-emerald-400 whitespace-nowrap">{{ $playback.backend }} • {{ $playback.hw_decoder }}</text>
+                <text class="text-4xl font-bold text-white whitespace-nowrap">{{ $selected.name }}</text>
+            </container>
+        </row>
+        <clock class="text-3xl font-bold text-white" />
+    </row>
+
+    <container class="flex-1 w-full items-center justify-center">
+        <video-surface class="video-hole w-full h-96 rounded-3xl bg-black/45 glass items-center justify-center p-8 gap-4">
+            <text class="text-sm font-semibold text-zinc-400 whitespace-nowrap">{{ $playback.state }}</text>
+            <text class="text-4xl font-bold text-white whitespace-nowrap">{{ $playback.position }}  /  {{ $playback.duration }}</text>
+            <text class="text-lg text-zinc-300 whitespace-nowrap">Direct DRM/KMS &amp; VideoToolbox Hardware Plane • Press P to Play/Pause, [ / ] to Seek</text>
+        </video-surface>
+    </container>
+
+    <row class="flex-row justify-between items-center w-full">
+        <row class="flex-row gap-4 items-center">
+            <button
+                key="player-rew"
+                class="px-7 py-4 rounded-2xl bg-white/10 focus:glass focus:bg-white/22 focus:scale-106 transition-spring"
+                @select="seek(-15)"
+            >
+                <text class="text-xl font-semibold text-white whitespace-nowrap">-15s</text>
+            </button>
+
+            <button
+                key="player-toggle"
+                :focus-bg="$selected.pill"
+                class="flex-row items-center gap-3 px-9 py-4 rounded-2xl bg-white/16 focus:glass focus:scale-108 transition-spring"
+                @select="play_pause()"
+            >
+                <icon name="play" class="w-6 h-6 text-white" />
+                <text class="text-xl font-bold text-white whitespace-nowrap">{{ $playback.toggle_label }}</text>
+            </button>
+
+            <button
+                key="player-fwd"
+                class="px-7 py-4 rounded-2xl bg-white/10 focus:glass focus:bg-white/22 focus:scale-106 transition-spring"
+                @select="seek(15)"
+            >
+                <text class="text-xl font-semibold text-white whitespace-nowrap">+15s</text>
+            </button>
+        </row>
+
+        <button
+            key="player-back"
+            class="flex-row items-center gap-3 px-8 py-4 rounded-2xl bg-white/10 focus:glass focus:bg-white/22 focus:scale-106 transition-spring"
+            @select="stop_media()"
+        >
+            <icon name="back" class="w-6 h-6 text-white" />
+            <text class="text-xl font-semibold text-white whitespace-nowrap">Exit Player</text>
+        </button>
+    </row>
+</screen>

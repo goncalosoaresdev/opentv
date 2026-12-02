@@ -1,0 +1,11 @@
+[package]
+name = "opentv-blade"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Blade-style template parser, AST, and TV utility class compiler for OpenTV"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

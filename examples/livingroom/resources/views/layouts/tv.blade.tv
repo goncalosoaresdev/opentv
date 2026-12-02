@@ -1,0 +1,11 @@
+{{-- Ambient Full-Bleed Minimalist TV OS Layout --}}
+<screen :backdrop="$backdrop" :tint="$focused.ambient" class="bg-zinc-950 p-16 justify-between">
+    <row class="flex-row justify-between items-center w-full">
+        <container class="flex-1" />
+        <clock class="text-4xl font-bold text-white" />
+    </row>
+
+    <main class="flex-1 w-full">
+        @yield('content')
+    </main>
+</screen>

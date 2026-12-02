@@ -1,0 +1,22 @@
+[package]
+name = "opentv-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Single-pass instanced wgpu SDF renderer, 10-foot text engine, and Inspector HUD for OpenTV"
+
+[features]
+default = ["remote-assets"]
+remote-assets = ["opentv-assets/remote"]
+
+[dependencies]
+bytemuck.workspace = true
+glyphon.workspace = true
+image.workspace = true
+opentv-assets = { workspace = true, default-features = false }
+opentv-blade.workspace = true
+opentv-core.workspace = true
+pollster.workspace = true
+qrcode.workspace = true
+wgpu.workspace = true
+winit.workspace = true

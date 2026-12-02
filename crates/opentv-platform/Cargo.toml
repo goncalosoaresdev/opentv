@@ -1,0 +1,9 @@
+[package]
+name = "opentv-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Unified TV remote input (HDMI-CEC, Linux evdev, Android TV KeyEvent) and hardware target profiles for OpenTV"
+
+[dependencies]
+serde.workspace = true

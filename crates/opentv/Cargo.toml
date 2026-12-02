@@ -1,0 +1,25 @@
+[package]
+name = "opentv"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Laravel-style Rust framework and Blade TV UI engine for blazing-fast TV OSes and apps"
+
+[features]
+default = ["remote-assets"]
+remote-assets = ["opentv-assets/remote", "opentv-render/remote-assets"]
+
+[dependencies]
+notify.workspace = true
+opentv-assets = { workspace = true, default-features = false }
+opentv-blade.workspace = true
+opentv-companion.workspace = true
+opentv-core.workspace = true
+opentv-focus.workspace = true
+opentv-macros.workspace = true
+opentv-media.workspace = true
+opentv-platform.workspace = true
+opentv-render = { workspace = true, default-features = false }
+winit.workspace = true
