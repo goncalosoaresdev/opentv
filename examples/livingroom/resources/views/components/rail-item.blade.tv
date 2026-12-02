@@ -2,8 +2,7 @@
 
 <rail-item
     :key="$app.id"
-    :accent="$app.ambient"
-    class="flex-row items-center gap-6 px-8 py-4 rounded-3xl w-112 focus:glass focus:bg-zinc-900/55 focus:scale-110 transition-spring"
+    class="flex-row items-center gap-6 px-8 py-4 rounded-3xl w-112 focus:glass focus:bg-zinc-900/45 focus:scale-108 transition-spring"
 >
     <icon :name="$app.icon" class="w-12 h-12 text-white" />
     <text class="text-4xl font-bold text-white">{{ $app.name }}</text>

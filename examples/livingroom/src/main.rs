@@ -91,6 +91,15 @@ fn apps() -> Vec<Value> {
             "violet-900/72",
             "violet-600",
         ),
+        app_entry(
+            "jellyfin",
+            "Jellyfin",
+            "jellyfin",
+            "LOCAL MEDIA • DIRECT PLAY",
+            "Self-hosted movies & series with instant hardware decoding.",
+            "indigo-900/72",
+            "indigo-600",
+        ),
     ]
 }
 
@@ -103,18 +112,147 @@ fn utilities() -> Vec<Value> {
             ("route", Value::from("/utility/sources")),
         ]),
         Value::object([
-            ("id", Value::from("util-apps")),
-            ("label", Value::from("All apps")),
-            ("icon", Value::from("apps")),
-            ("route", Value::from("/utility/apps")),
-        ]),
-        Value::object([
             ("id", Value::from("util-settings")),
             ("label", Value::from("Settings")),
             ("icon", Value::from("settings")),
-            ("route", Value::from("/utility/settings")),
+            ("route", Value::from("/settings")),
         ]),
     ]
+}
+
+fn build_settings_sections(store: &Store) -> Vec<Value> {
+    let has_wallpaper = store.get_str("wallpaper").is_some();
+    let dns_on = store
+        .get_str("adblock_dns")
+        .map(|v| v != "off")
+        .unwrap_or(true);
+    let bg_freed = store
+        .get_str("ram_status")
+        .unwrap_or_else(|| "468 MB free of 960 MB".into());
+    let ota_status = store
+        .get_str("ota_status")
+        .unwrap_or_else(|| "Installed v0.0.1 • Up to date with GitHub Releases".into());
+
+    vec![
+        section_entry(
+            "appearance",
+            "Appearance",
+            "APPEARANCE",
+            "Ambient wallpaper & phone companion",
+            vec![
+                setting_opt(
+                    "companion",
+                    "Phone Wallpaper & Remote",
+                    "Scan QR to control TV or upload a wallpaper",
+                    "QR CODE",
+                    false,
+                ),
+                setting_opt(
+                    "reset_wp",
+                    "Wallpaper Mode",
+                    if has_wallpaper {
+                        "Custom Photo • Enter to reset to Ambient Glow"
+                    } else {
+                        "Live Ambient Glow"
+                    },
+                    if has_wallpaper { "PHOTO" } else { "GLOW" },
+                    has_wallpaper,
+                ),
+            ],
+        ),
+        section_entry(
+            "performance",
+            "Performance",
+            "PERFORMANCE",
+            "Zero-RAM ad blocking & stick memory",
+            vec![
+                setting_opt(
+                    "adblock_dns",
+                    "Ad & Tracker Blocker (DNS)",
+                    if dns_on {
+                        "dns.adguard-dns.com • 0 MB RAM • Enter to toggle"
+                    } else {
+                        "Disabled • Enter to enable dns.adguard-dns.com"
+                    },
+                    if dns_on { "ON" } else { "OFF" },
+                    dns_on,
+                ),
+                setting_opt(
+                    "close_apps",
+                    "Close Background Apps",
+                    &bg_freed,
+                    "FREE RAM",
+                    false,
+                ),
+                setting_opt(
+                    "mem",
+                    "OpenTV Engine",
+                    "13.6 MB PSS • 60/120fps Hardware GPU",
+                    "HEALTHY",
+                    true,
+                ),
+            ],
+        ),
+        section_entry(
+            "system",
+            "System",
+            "SYSTEM",
+            "Default Home launcher & OTA software updates",
+            vec![
+                setting_opt(
+                    "default_home",
+                    "Default Home Launcher",
+                    "Home button launches OpenTV directly",
+                    "ACTIVE",
+                    true,
+                ),
+                setting_opt(
+                    "check_update",
+                    "Software Update (OTA)",
+                    &ota_status,
+                    "v0.0.1",
+                    false,
+                ),
+                setting_opt(
+                    "system_display",
+                    "Display & HDR",
+                    "4K 120Hz • Widevine L1 Preserved",
+                    "READY",
+                    false,
+                ),
+            ],
+        ),
+    ]
+}
+
+fn section_entry(id: &str, title: &str, eyebrow: &str, subtitle: &str, items: Vec<Value>) -> Value {
+    Value::object([
+        ("id", Value::from(id)),
+        ("key", Value::from(format!("sec-{id}"))),
+        ("title", Value::from(title)),
+        ("eyebrow", Value::from(eyebrow)),
+        ("subtitle", Value::from(subtitle)),
+        ("items", Value::from(items)),
+    ])
+}
+
+fn setting_opt(id: &str, label: &str, value: &str, badge: &str, positive: bool) -> Value {
+    Value::object([
+        ("id", Value::from(id)),
+        ("label", Value::from(label)),
+        ("value", Value::from(value)),
+        ("badge", Value::from(badge)),
+        ("positive", Value::from(positive)),
+    ])
+}
+
+fn pick_section(sections: &[Value], id: &str) -> Value {
+    sections
+        .iter()
+        .find(|s| s.get("id").as_str() == Some(id))
+        .or_else(|| sections.first())
+        .cloned()
+        .unwrap_or(Value::Null)
 }
 
 fn utility_panel(kind: &str, store: &Store, channels: &ChannelRegistry) -> Value {
@@ -271,6 +409,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             r.screen("/", "screens.home")
                 .screen("/app/{id}", "screens.detail")
                 .screen("/play/{id}", "screens.player")
+                .screen("/settings", "screens.settings")
                 .screen("/utility/{kind}", "screens.utility")
                 .screen("/companion", "screens.companion")
                 .fallback("screens.home");
@@ -281,11 +420,90 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             s.set("utilities", utilities());
             s.set("focused", initial_focus.clone());
             s.set("selected", initial_focus);
+            s.set("active_section_id", "appearance");
+            s.set("settings_notice", "");
         })
         .action("set_focused", |cx, args| {
             if let Some(item) = args.first() {
                 cx.set("focused", item.clone());
             }
+        })
+        .action("select_settings_section", |cx, args| {
+            let sec_id = args
+                .first()
+                .and_then(|v| v.as_str())
+                .unwrap_or("appearance")
+                .to_string();
+            cx.set("active_section_id", sec_id.as_str());
+            let sections = build_settings_sections(cx.store);
+            let active = pick_section(&sections, &sec_id);
+            cx.set("settings_sections", sections);
+            cx.set("active_section", active);
+        })
+        .action("settings_action", |cx, args| {
+            let id = args.first().and_then(|v| v.as_str()).unwrap_or("");
+            match id {
+                "companion" => {
+                    cx.go("/companion");
+                    return;
+                }
+                "reset_wp" => {
+                    cx.store.remove("wallpaper");
+                    cx.set("backdrop", "");
+                    cx.set("settings_notice", "Reset to Live Ambient Glow");
+                }
+                "adblock_dns" => {
+                    let currently_on = cx
+                        .store
+                        .get_str("adblock_dns")
+                        .map(|v| v != "off")
+                        .unwrap_or(true);
+                    if currently_on {
+                        cx.store.set_str("adblock_dns", "off");
+                        cx.set("settings_notice", "Ad & Tracker Blocker DNS turned OFF");
+                    } else {
+                        cx.store.set_str("adblock_dns", "on");
+                        cx.set(
+                            "settings_notice",
+                            "Ad & Tracker Blocker DNS ON (dns.adguard-dns.com)",
+                        );
+                    }
+                }
+                "close_apps" => {
+                    cx.store
+                        .set_str("ram_status", "542 MB free of 960 MB (+74 MB freed)");
+                    cx.set("settings_notice", "Closed background apps • Freed +74 MB");
+                }
+                "check_update" => {
+                    cx.store
+                        .set_str("ota_status", "v0.0.1 is the latest GitHub Release ✓");
+                    cx.set("settings_notice", "OpenTV v0.0.1 is up to date!");
+                }
+                _ => {
+                    cx.set("settings_notice", "Setting active on OpenTV OS");
+                }
+            }
+            let cur_id = cx
+                .scope
+                .get("active_section_id")
+                .as_str()
+                .unwrap_or("appearance")
+                .to_string();
+            let sections = build_settings_sections(cx.store);
+            let active = pick_section(&sections, &cur_id);
+            cx.set("settings_sections", sections);
+            cx.set("active_section", active);
+        })
+        .on_screen("screens.settings", |scope, store, _ch, _params| {
+            let cur_id = scope
+                .get("active_section_id")
+                .as_str()
+                .unwrap_or("appearance")
+                .to_string();
+            let sections = build_settings_sections(store);
+            let active = pick_section(&sections, &cur_id);
+            scope.set("settings_sections", sections);
+            scope.set("active_section", active);
         })
         .on_screen("screens.detail", move |scope, _store, _ch, params| {
             if let Some(id) = params.get("id")

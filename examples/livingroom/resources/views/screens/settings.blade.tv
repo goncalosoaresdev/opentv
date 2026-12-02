@@ -1,0 +1,70 @@
+{{-- OpenTV Two-Pane Sectioned TVOS Settings (matches Android TV Shell!) --}}
+@extends('layouts.tv')
+
+@section('content')
+    <container class="flex-1 w-full flex-col justify-between pt-4 pb-2">
+        {{-- Header --}}
+        <row class="flex-row items-center gap-5 pl-2">
+            <icon name="settings" class="w-11 h-11 text-white" />
+            <text class="text-5xl font-bold text-white">Settings</text>
+        </row>
+
+        {{-- Two-Pane Body: Left Section Sidebar + Right Active Section Options --}}
+        <row class="flex-row items-start gap-16 flex-1 w-full pt-8">
+            {{-- Left Section Sidebar --}}
+            <rail key="settings-sections" remember-focus class="flex-col gap-3 w-88">
+                @foreach ($settings_sections as $sec)
+                    <rail-item
+                        :key="$sec.key"
+                        class="flex-row justify-between items-center px-7 py-5 rounded-2xl w-88 bg-white/4 focus:glass focus:bg-white/18 focus:scale-104 transition-spring"
+                        @focus="select_settings_section($sec.id)"
+                        @select="select_settings_section($sec.id)"
+                    >
+                        <text class="text-2xl font-bold text-white whitespace-nowrap">{{ $sec.title }}</text>
+                        <text class="text-xl text-zinc-300">›</text>
+                    </rail-item>
+                @endforeach
+            </rail>
+
+            {{-- Right Active Section Stage --}}
+            <container class="flex-col flex-1 gap-5">
+                <container class="flex-col gap-1 pl-2">
+                    <text class="text-base font-bold text-zinc-400">{{ $active_section.eyebrow }}</text>
+                    <text class="text-2xl text-zinc-300">{{ $active_section.subtitle }}</text>
+                </container>
+
+                <rail key="settings-options" remember-focus class="flex-col gap-4 w-full">
+                    @foreach ($active_section.items as $opt)
+                        <rail-item
+                            :key="$opt.id"
+                            class="flex-row justify-between items-center gap-6 px-8 py-5 rounded-3xl w-full bg-white/5 focus:glass focus:bg-white/18 focus:scale-103 transition-spring"
+                            @select="settings_action($opt.id)"
+                        >
+                            <container class="flex-col gap-1">
+                                <text class="text-2xl font-bold text-white whitespace-nowrap">{{ $opt.label }}</text>
+                                <text class="text-lg text-zinc-300 whitespace-nowrap">{{ $opt.value }}</text>
+                            </container>
+                            @if ($opt.positive)
+                                <container class="px-5 py-2 rounded-full bg-emerald-500/25 border border-emerald-400/60">
+                                    <text class="text-base font-bold text-emerald-300 whitespace-nowrap">{{ $opt.badge }}</text>
+                                </container>
+                            @else
+                                <container class="px-5 py-2 rounded-full bg-white/10 border border-white/20">
+                                    <text class="text-base font-bold text-zinc-200 whitespace-nowrap">{{ $opt.badge }}</text>
+                                </container>
+                            @endif
+                        </rail-item>
+                    @endforeach
+                </rail>
+            </container>
+        </row>
+
+        {{-- Calm Footer D-Pad Hint --}}
+        <row class="flex-row justify-between items-center pl-2">
+            <text class="text-lg text-zinc-400">↑ ↓  Navigate     →  Options     Enter  Toggle / Open     Esc  Back</text>
+            @if ($settings_notice)
+                <text class="text-lg font-semibold text-emerald-300">{{ $settings_notice }}</text>
+            @endif
+        </row>
+    </container>
+@endsection
