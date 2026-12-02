@@ -13,6 +13,8 @@ import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -68,6 +70,9 @@ public final class OpenTvView extends View {
         final int ambientColor;
         final Drawable nativeIcon;
         Bitmap cachedRowBitmap = null; // Pre-rendered supersampled icon+label GPU texture (zero glyph churn!)
+        Bitmap cachedMarqueeLabelBitmap = null; // Full-width supersampled text for smooth tvOS marquee when focused
+        float marqueeLabelScreenW = 0f; // Unscaled view-space width of full label
+        float labelOverflowPx = 0f; // >0 when label exceeds safe pill text area
         float focusT = 0f;
         float focusVel = 0f;
 
@@ -123,6 +128,10 @@ public final class OpenTvView extends View {
     // Smooth critically-damped vertical carousel spring
     private float railScrollY = 0f;
     private float railScrollVel = 0f;
+
+    // Smooth tvOS-style marquee timer for focused overflowing app names
+    private float marqueeElapsedSec = 0f;
+    private int lastMarqueeIndex = -1;
 
     // Pre-baked GPU textures (zero per-frame overdraw or clipPath SW masks!)
     private Bitmap rawWallpaper = null;
@@ -261,6 +270,9 @@ public final class OpenTvView extends View {
         float ss = Math.max(1.0f, bladeFocusScale); // Supersample at peak focused scale
         int bw = Math.max(64, Math.round(bladeRailWidth * sx * ss));
         int bh = Math.max(32, Math.round(104f * sy * ss));
+        float textStartX = 106f * sx * ss;
+        float rightPad = 28f * sx * ss;
+        float maxTextW = Math.max(40f, bw - textStartX - rightPad);
 
         Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
         tp.setTypeface(tfBold);
@@ -270,18 +282,87 @@ public final class OpenTvView extends View {
         Paint.FontMetrics fm = tp.getFontMetrics();
         float textCenterOff = -(fm.ascent + fm.descent) * 0.5f;
 
+        Paint fadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        fadePaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
+        float fadeW = 38f * sx * ss;
+        fadePaint.setShader(new LinearGradient(
+                bw - rightPad - fadeW, 0, bw - rightPad, 0,
+                Color.TRANSPARENT, Color.BLACK,
+                Shader.TileMode.CLAMP
+        ));
+
         for (RailApp app : mainApps) {
             recycleBitmap(app.cachedRowBitmap);
+            recycleBitmap(app.cachedMarqueeLabelBitmap);
+            app.cachedMarqueeLabelBitmap = null;
+            app.marqueeLabelScreenW = 0f;
+            app.labelOverflowPx = 0f;
+
             Bitmap bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(bmp);
             float cy = bh * 0.5f;
             float iconSize = 46f * sy * ss;
             float iconCx = 54f * sx * ss;
             drawCachedIcon(c, app.iconKey, app.nativeIcon, iconCx, cy, iconSize, 255);
-            String label = app.name.length() > 16 ? app.name.substring(0, 15) + "…" : app.name;
-            c.drawText(label, 106f * sx * ss, cy + textCenterOff, tp);
+
+            float fullTextW = tp.measureText(app.name);
+            boolean overflows = fullTextW > maxTextW + 2f;
+
+            c.save();
+            c.clipRect(textStartX, 0f, bw - rightPad, bh);
+            c.drawText(app.name, textStartX, cy + textCenterOff, tp);
+            c.restore();
+
+            if (overflows) {
+                // Soft right-edge fade when unfocused (pre-baked once -> zero runtime cost!)
+                c.drawRect(bw - rightPad - fadeW, 0f, bw, bh, fadePaint);
+
+                // Pre-bake full supersampled text strip for buttery-smooth GPU marquee when focused
+                int padTail = Math.round(12f * sx * ss);
+                int mw = Math.max(bw, (int) Math.ceil(fullTextW) + padTail);
+                Bitmap mbmp = Bitmap.createBitmap(mw, bh, Bitmap.Config.ARGB_8888);
+                Canvas mc = new Canvas(mbmp);
+                mc.drawText(app.name, 0f, cy + textCenterOff, tp);
+                app.cachedMarqueeLabelBitmap = mbmp;
+                app.marqueeLabelScreenW = mw / ss;
+                app.labelOverflowPx = (fullTextW - maxTextW) / ss + 8f * sx;
+            }
             app.cachedRowBitmap = bmp;
         }
+    }
+
+    /** Smooth Apple TV-style ping-pong marquee offset with calm pauses and cosine ease-in-out. */
+    private static float computeMarqueeOffset(float elapsed, float overflowPx, float sx) {
+        if (overflowPx <= 0f) return 0f;
+        float speedPxPerSec = Math.max(24f, 62f * sx);
+        float holdStart = 0.85f;
+        float scrollOut = Math.max(1.25f, overflowPx / speedPxPerSec);
+        float holdEnd = 1.20f;
+        float scrollBack = Math.max(0.95f, scrollOut * 0.72f);
+        float holdRest = 0.55f;
+        float cycle = holdStart + scrollOut + holdEnd + scrollBack + holdRest;
+        float t = elapsed % cycle;
+
+        if (t < holdStart) {
+            return 0f;
+        }
+        t -= holdStart;
+        if (t < scrollOut) {
+            float u = t / scrollOut;
+            float ease = 0.5f - 0.5f * (float) Math.cos(Math.PI * u);
+            return overflowPx * ease;
+        }
+        t -= scrollOut;
+        if (t < holdEnd) {
+            return overflowPx;
+        }
+        t -= holdEnd;
+        if (t < scrollBack) {
+            float u = t / scrollBack;
+            float ease = 0.5f - 0.5f * (float) Math.cos(Math.PI * u);
+            return overflowPx * (1f - ease);
+        }
+        return 0f;
     }
 
     public void setCompanionUrl(String url) {
@@ -903,6 +984,18 @@ public final class OpenTvView extends View {
         if (stepSpring(springTmp, desiredScroll, dt, 0.4f)) animMoving = true;
         railScrollY = springTmp[0]; railScrollVel = springTmp[1];
 
+        // Advance smooth marquee ONLY when the currently focused app has an overflowing name
+        int activeMarqueeIdx = (activeScreen == SCREEN_HOME && activeZone == ZONE_MAIN_RAIL) ? mainIndex : -1;
+        if (activeMarqueeIdx != lastMarqueeIndex) {
+            lastMarqueeIndex = activeMarqueeIdx;
+            marqueeElapsedSec = 0f;
+        }
+        if (activeMarqueeIdx >= 0 && activeMarqueeIdx < mainApps.size()
+                && mainApps.get(activeMarqueeIdx).labelOverflowPx > 2f) {
+            marqueeElapsedSec += dt;
+            animMoving = true;
+        }
+
         // 1. Pre-baked single-pass backdrop (ZERO overdraw when custom wallpaper is active!)
         drawBackdrop(canvas, w, h);
 
@@ -1051,7 +1144,30 @@ public final class OpenTvView extends View {
             }
 
             int alpha = Math.round((200 + 55 * ft) * edgeFade);
-            if (app.cachedRowBitmap != null && !app.cachedRowBitmap.isRecycled()) {
+            boolean useMarquee = (activeZone == ZONE_MAIN_RAIL
+                    && i == mainIndex
+                    && ft > 0.05f
+                    && app.labelOverflowPx > 2f
+                    && app.cachedMarqueeLabelBitmap != null
+                    && !app.cachedMarqueeLabelBitmap.isRecycled());
+
+            if (useMarquee) {
+                // Fixed pre-baked icon + hardware-scissored smooth GPU marquee strip (ZERO font rasterization!)
+                float iconSize = 46f * sy;
+                drawCachedIcon(canvas, app.iconKey, app.nativeIcon, baseX + 54f * sx, cy, iconSize, alpha);
+
+                float textLeft = baseX + 106f * sx;
+                float textRight = baseX + pillW - 28f * sx;
+                float scrollOff = computeMarqueeOffset(marqueeElapsedSec, app.labelOverflowPx, sx);
+
+                canvas.save();
+                canvas.clipRect(textLeft, y, textRight, y + itemH);
+                tmpRect.set(textLeft - scrollOff, y, textLeft - scrollOff + app.marqueeLabelScreenW, y + itemH);
+                bitmapPaint.setAlpha(alpha);
+                canvas.drawBitmap(app.cachedMarqueeLabelBitmap, null, tmpRect, bitmapPaint);
+                bitmapPaint.setAlpha(255);
+                canvas.restore();
+            } else if (app.cachedRowBitmap != null && !app.cachedRowBitmap.isRecycled()) {
                 // PURE GPU TEXTURED QUAD — zero CPU glyph rasterization during spring scaling!
                 tmpRect.set(baseX, y, baseX + pillW, y + itemH);
                 bitmapPaint.setAlpha(alpha);
