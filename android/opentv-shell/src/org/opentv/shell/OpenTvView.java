@@ -135,6 +135,11 @@ public final class OpenTvView extends View {
     private int settingsItemIndex = 0;
     private int companionBtnIndex = 0;
 
+    // Live in-TV OTA update state (GitHub Releases)
+    private boolean otaBusy = false;
+    private String otaStatusText = null;
+    private OtaUpdater.ReleaseInfo pendingOtaRelease = null;
+
     // Blade-compiled theme & layout parameters (loaded from assets/opentv.bundle.json!)
     private float bladeSafePad = 72f;
     private boolean bladeShowClock = true;
@@ -826,6 +831,32 @@ public final class OpenTvView extends View {
                 isDefaultHome ? "ACTIVE" : "SWITCH",
                 isDefaultHome
         ));
+        String installedVer = OtaUpdater.getInstalledVersion(getContext());
+        String otaDesc;
+        String otaBadge;
+        boolean otaPositive;
+        if (otaBusy) {
+            otaDesc = otaStatusText != null ? otaStatusText : "Checking GitHub Releases...";
+            otaBadge = "WORKING";
+            otaPositive = false;
+        } else if (pendingOtaRelease != null) {
+            otaDesc = "v" + pendingOtaRelease.version + " available (installed v" + installedVer + ")  •  OK to install";
+            otaBadge = "INSTALL";
+            otaPositive = true;
+        } else {
+            otaDesc = otaStatusText != null
+                    ? otaStatusText
+                    : "Installed v" + installedVer + "  •  OK to check GitHub Releases";
+            otaBadge = "v" + installedVer;
+            otaPositive = false;
+        }
+        system.items.add(new SettingOption(
+                "check_update",
+                "Software Update (OTA)",
+                otaDesc,
+                otaBadge,
+                otaPositive
+        ));
         system.items.add(new SettingOption(
                 "android_settings",
                 "Android TV Settings",
@@ -1000,6 +1031,8 @@ public final class OpenTvView extends View {
                         } else {
                             showToast("Open Android Settings → Apps → Default Home");
                         }
+                    } else if ("check_update".equals(id)) {
+                        triggerOtaAction();
                     } else if ("companion".equals(id)) {
                         activeScreen = SCREEN_COMPANION;
                         companionBtnIndex = 0;
@@ -1068,6 +1101,96 @@ public final class OpenTvView extends View {
         } else {
             showToast(name + " is not installed on this stick");
         }
+    }
+
+    private void triggerOtaAction() {
+        if (otaBusy) return;
+        if (pendingOtaRelease != null) {
+            final OtaUpdater.ReleaseInfo rel = pendingOtaRelease;
+            otaBusy = true;
+            otaStatusText = "Downloading OpenTV v" + rel.version + "...";
+            rebuildSettings();
+            showToast(otaStatusText);
+            OtaUpdater.downloadAndInstall(getContext(), rel, new OtaUpdater.InstallCallback() {
+                @Override
+                public void onProgress(final String status) {
+                    post(() -> {
+                        otaStatusText = status;
+                        rebuildSettings();
+                        invalidate();
+                    });
+                }
+
+                @Override
+                public void onInstallerLaunched() {
+                    post(() -> {
+                        otaBusy = false;
+                        otaStatusText = "Confirm Update on screen (v" + rel.version + ")";
+                        rebuildSettings();
+                        invalidate();
+                    });
+                }
+
+                @Override
+                public void onPermissionRequired() {
+                    post(() -> {
+                        otaBusy = false;
+                        otaStatusText = "Allow OpenTV to install updates, then retry";
+                        rebuildSettings();
+                        showToast("Enable 'Allow from this source' for OpenTV, then press Back");
+                    });
+                }
+
+                @Override
+                public void onError(final String message) {
+                    post(() -> {
+                        otaBusy = false;
+                        otaStatusText = message;
+                        rebuildSettings();
+                        showToast(message);
+                    });
+                }
+            });
+            return;
+        }
+
+        otaBusy = true;
+        otaStatusText = "Checking GitHub Releases...";
+        rebuildSettings();
+        showToast("Checking for OpenTV updates...");
+        OtaUpdater.checkForUpdate(getContext(), new OtaUpdater.CheckCallback() {
+            @Override
+            public void onUpToDate(final String installedVersion, final String latestVersion) {
+                post(() -> {
+                    otaBusy = false;
+                    pendingOtaRelease = null;
+                    otaStatusText = "Up to date (v" + installedVersion + " is latest)";
+                    rebuildSettings();
+                    showToast("OpenTV v" + installedVersion + " is up to date!");
+                });
+            }
+
+            @Override
+            public void onUpdateAvailable(final String installedVersion, final OtaUpdater.ReleaseInfo release) {
+                post(() -> {
+                    otaBusy = false;
+                    pendingOtaRelease = release;
+                    otaStatusText = null;
+                    rebuildSettings();
+                    showToast("OpenTV v" + release.version + " ready! Press OK to install");
+                });
+            }
+
+            @Override
+            public void onError(final String message) {
+                post(() -> {
+                    otaBusy = false;
+                    otaStatusText = message;
+                    rebuildSettings();
+                    showToast(message);
+                });
+            }
+        });
     }
 
     private boolean isAdblockDnsActive() {

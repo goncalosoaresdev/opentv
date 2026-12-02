@@ -111,6 +111,21 @@ enum Commands {
         #[arg(long, default_value_t = 4173)]
         port: u16,
     },
+    /// Update TV stick(s) over Wi-Fi directly from signed GitHub Releases (no local SDK required!)
+    Update {
+        /// Target TV stick IP address (e.g. 192.168.1.42)
+        #[arg(long)]
+        stick: Option<String>,
+        /// Auto-discover and update every ADB-ready TV stick on your Wi-Fi network
+        #[arg(long)]
+        all: bool,
+        /// Optional release tag to install (e.g. v0.0.1); defaults to latest GitHub Release
+        #[arg(long)]
+        version: Option<String>,
+        /// GitHub repository hosting releases
+        #[arg(long, default_value = deploy::DEFAULT_RELEASE_REPO)]
+        repo: String,
+    },
     /// Scan the local network to find TV sticks, Android TVs, Fire TVs & active OpenTV devices
     #[command(alias = "discover")]
     Scan {
@@ -157,6 +172,12 @@ fn main() {
         Commands::BuildOs { target, out, app } => cmd_build_os(&target, &out, &app),
         Commands::BuildAndroid { views } => cmd_build_android(&views),
         Commands::Flash { web, port } => cmd_flash(web, port),
+        Commands::Update {
+            stick,
+            all,
+            version,
+            repo,
+        } => cmd_update(stick.as_deref(), all, version.as_deref(), &repo),
         Commands::Scan {
             subnet,
             timeout_ms,
@@ -249,6 +270,52 @@ fn cmd_flash(web: bool, port: u16) -> Result<(), Box<dyn std::error::Error>> {
         );
         Ok(())
     }
+}
+
+fn cmd_update(
+    stick: Option<&str>,
+    all: bool,
+    version: Option<&str>,
+    repo: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let targets: Vec<String> = if all {
+        println!("Scanning LAN for ADB-ready TV sticks to update...");
+        let report = discover::scan_network(None, 220);
+        let found: Vec<String> = report
+            .devices
+            .into_iter()
+            .filter(|d| d.adb_ready)
+            .map(|d| d.ip)
+            .collect();
+        if found.is_empty() {
+            return Err(
+                "No ADB-ready TV sticks found on this network. Specify `--stick <ip>` manually."
+                    .into(),
+            );
+        }
+        println!(
+            "Found {} ADB-ready stick(s): {}",
+            found.len(),
+            found.join(", ")
+        );
+        found
+    } else if let Some(ip) = stick {
+        vec![ip.to_string()]
+    } else {
+        return Err("Specify `--stick <ip>` or `--all` to update TV stick(s).".into());
+    };
+
+    for ip in targets {
+        let res = deploy::update_stick_from_release(&ip, repo, version);
+        for step in &res.steps {
+            println!("  • {step}");
+        }
+        if !res.success {
+            return Err(res.message.into());
+        }
+        println!("✓ {}", res.message);
+    }
+    Ok(())
 }
 
 fn cmd_scan(

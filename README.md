@@ -104,7 +104,8 @@ Use **Arrow Keys**, **Enter**, **Esc / Backspace**, and **`I`** (Performance Ins
 | Command | Description |
 | :--- | :--- |
 | `opentv scan` | Fast LAN scanner for TV sticks, Android TVs, Fire TVs & OpenTV devices (`--subnet`, `--json`) |
-| `opentv deploy --stick <ip>` | Compiles `.blade.tv` views → APK, safely trims bloatware, installs & launches over Wi-Fi ADB |
+| `opentv deploy --stick <ip>` | Compiles `.blade.tv` views → APK, enables Private DNS ad-blocker, sets Default Home & installs over Wi-Fi ADB |
+| `opentv update --stick <ip>` | Downloads signed `opentv-shell.apk` from GitHub Releases, verifies SHA-256, and updates stick(s) (`--all` supported, zero SDK needed) |
 | `opentv flash --web` | Launches the browser-based Zero-CLI Web Installer (Wi-Fi Stick + WebUSB + OS Builder) |
 | `opentv build:android` | Compiles `.blade.tv` views into `assets/opentv.bundle.json` and packages `opentv-shell.apk` |
 | `opentv build:os --target rpi5` | Generates an Immutable A/B Read-Only SquashFS Linux OS bundle (`rpi5`, `amlogic-s905x4`, `x86_64`) |

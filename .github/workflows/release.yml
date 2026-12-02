@@ -47,6 +47,7 @@ jobs:
   build-android:
     name: Build Android TV Shell APK
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -59,7 +60,27 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Build CLI and compile Android TV APK with Blade bundle
+      - name: Derive APK version from Git tag
+        id: ver
+        run: |
+          RAW="${GITHUB_REF_NAME:-v0.0.1}"
+          VER="${RAW#v}"
+          IFS='.' read -r MAJ MIN PAT <<< "${VER%%-*}"
+          MAJ="${MAJ:-0}"; MIN="${MIN:-0}"; PAT="${PAT:-1}"
+          CODE=$(( MAJ * 10000 + MIN * 100 + PAT ))
+          [ "$CODE" -lt 1 ] && CODE=1
+          echo "name=$VER" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "APK versionName=$VER versionCode=$CODE"
+
+      - name: Build CLI and compile signed Android TV APK with Blade bundle
+        env:
+          OPENTV_VERSION_NAME: ${{ steps.ver.outputs.name }}
+          OPENTV_VERSION_CODE: ${{ steps.ver.outputs.code }}
+          OPENTV_KEYSTORE_B64: ${{ secrets.OPENTV_KEYSTORE_B64 }}
+          OPENTV_KEYSTORE_PASS: ${{ secrets.OPENTV_KEYSTORE_PASS }}
+          OPENTV_KEY_ALIAS: ${{ secrets.OPENTV_KEY_ALIAS }}
+          OPENTV_KEY_PASS: ${{ secrets.OPENTV_KEY_PASS }}
         run: |
           cargo build --release -p opentv-cli
           ./target/release/opentv build:android

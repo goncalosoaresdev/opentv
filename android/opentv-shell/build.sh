@@ -50,11 +50,19 @@ ASSETS_ARGS=()
 if [ -d "$SCRIPT_DIR/assets" ]; then
     ASSETS_ARGS=(-A "$SCRIPT_DIR/assets")
 fi
+VERSION_ARGS=()
+if [ -n "${OPENTV_VERSION_NAME:-}" ]; then
+    VERSION_ARGS+=(--version-name "$OPENTV_VERSION_NAME")
+fi
+if [ -n "${OPENTV_VERSION_CODE:-}" ]; then
+    VERSION_ARGS+=(--version-code "$OPENTV_VERSION_CODE")
+fi
 "$BUILD_TOOLS/aapt2" link \
     -o "$BUILD_DIR/unsigned.apk" \
     -I "$ANDROID_JAR" \
     --manifest "$SCRIPT_DIR/AndroidManifest.xml" \
     --java "$BUILD_DIR/gen" \
+    ${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"} \
     ${ASSETS_ARGS[@]+"${ASSETS_ARGS[@]}"} \
     "$BUILD_DIR/res.zip"
 
@@ -78,20 +86,42 @@ echo "[OpenTV APK] Aligning APK..."
 "$BUILD_TOOLS/zipalign" -f 4 "$BUILD_DIR/unaligned.apk" "$BUILD_DIR/aligned.apk"
 
 KEYSTORE_DIR="$HOME/.opentv"
-KEYSTORE="$KEYSTORE_DIR/debug.keystore"
 mkdir -p "$KEYSTORE_DIR"
-if [ ! -f "$KEYSTORE" ]; then
-    keytool -genkeypair -v -keystore "$KEYSTORE" \
-        -storepass opentv123 -keypass opentv123 \
-        -alias opentv -keyalg RSA -keysize 2048 -validity 10000 \
-        -dname "CN=OpenTV, OU=OS, O=OpenTV, L=LivingRoom, S=TV, C=US" >/dev/null 2>&1
+
+# Load local persistent release signing config if present and not overridden by CI env
+if [ -z "${OPENTV_KEYSTORE_B64:-}" ] && [ -z "${OPENTV_KEYSTORE:-}" ] && [ -f "$KEYSTORE_DIR/release.env" ]; then
+    # shellcheck disable=SC1090
+    source "$KEYSTORE_DIR/release.env"
 fi
 
-echo "[OpenTV APK] Signing APK..."
+KEYSTORE_ALIAS="${OPENTV_KEY_ALIAS:-opentv}"
+KEYSTORE_PASS="${OPENTV_KEYSTORE_PASS:-opentv123}"
+KEY_PASS="${OPENTV_KEY_PASS:-$KEYSTORE_PASS}"
+
+if [ -n "${OPENTV_KEYSTORE_B64:-}" ]; then
+    KEYSTORE="$BUILD_DIR/release.keystore"
+    printf '%s' "$OPENTV_KEYSTORE_B64" | base64 --decode > "$KEYSTORE" 2>/dev/null \
+        || printf '%s' "$OPENTV_KEYSTORE_B64" | base64 -D > "$KEYSTORE"
+    echo "[OpenTV APK] Signing APK with persistent release keystore (env)..."
+elif [ -n "${OPENTV_KEYSTORE:-}" ] && [ -f "$OPENTV_KEYSTORE" ]; then
+    KEYSTORE="$OPENTV_KEYSTORE"
+    echo "[OpenTV APK] Signing APK with persistent release keystore ($KEYSTORE)..."
+else
+    KEYSTORE="$KEYSTORE_DIR/debug.keystore"
+    if [ ! -f "$KEYSTORE" ]; then
+        keytool -genkeypair -v -keystore "$KEYSTORE" \
+            -storepass "$KEYSTORE_PASS" -keypass "$KEY_PASS" \
+            -alias "$KEYSTORE_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=OpenTV, OU=OS, O=OpenTV, L=LivingRoom, S=TV, C=US" >/dev/null 2>&1
+    fi
+    echo "[OpenTV APK] Signing APK with local debug keystore..."
+fi
+
 "$BUILD_TOOLS/apksigner" sign \
     --ks "$KEYSTORE" \
-    --ks-pass pass:opentv123 \
-    --key-pass pass:opentv123 \
+    --ks-key-alias "$KEYSTORE_ALIAS" \
+    --ks-pass "pass:$KEYSTORE_PASS" \
+    --key-pass "pass:$KEY_PASS" \
     --out "$APK_OUT" \
     "$BUILD_DIR/aligned.apk"
 

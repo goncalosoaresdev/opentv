@@ -10,6 +10,9 @@ pub struct StickDeployResult {
     pub message: String,
 }
 
+/// Default GitHub repository hosting signed OpenTV Releases for OTA & `opentv update`.
+pub const DEFAULT_RELEASE_REPO: &str = "goncalosoaresdev/opentv";
+
 /// Default zero-RAM DNS-over-TLS ad & tracker blocking server (AdGuard DNS).
 pub const DEFAULT_ADBLOCK_DNS: &str = "dns.adguard-dns.com";
 
@@ -274,28 +277,15 @@ pub fn deploy_stick(
             Ok(apk_path) => {
                 let apk_str = apk_path.to_string_lossy().to_string();
                 steps.push(format!("Installing OpenTV Shell APK ({apk_str})..."));
-                match run_cmd("adb", &["-s", &target, "install", "-r", "-g", &apk_str]) {
-                    Ok(out) if out.to_ascii_lowercase().contains("success") => {
-                        steps.push("✓ Installed org.opentv.shell on TV stick!".into());
-                    }
-                    Ok(out) => {
-                        steps.push(format!("adb install output: {}", out.trim()));
-                        return StickDeployResult {
-                            steps,
-                            success: false,
-                            message: format!("APK install did not report Success: {}", out.trim()),
-                        };
-                    }
-                    Err(err) => {
-                        return StickDeployResult {
-                            steps,
-                            success: false,
-                            message: format!("Failed to install OpenTV APK: {}", err.trim()),
-                        };
-                    }
+                if let Err(msg) = install_apk_with_key_migration(&target, &apk_str, &mut steps) {
+                    return StickDeployResult {
+                        steps,
+                        success: false,
+                        message: msg,
+                    };
                 }
 
-                // Step 4: Configure zero-RAM Private DNS Ad & Tracker Blocker (ON by default!)
+                // Step 4: Grant permissions for TV-remote Private DNS toggle & in-TV OTA self-updates
                 let _ = run_cmd(
                     "adb",
                     &[
@@ -306,6 +296,19 @@ pub fn deploy_stick(
                         "grant",
                         "org.opentv.shell",
                         "android.permission.WRITE_SECURE_SETTINGS",
+                    ],
+                );
+                let _ = run_cmd(
+                    "adb",
+                    &[
+                        "-s",
+                        &target,
+                        "shell",
+                        "appops",
+                        "set",
+                        "org.opentv.shell",
+                        "REQUEST_INSTALL_PACKAGES",
+                        "allow",
                     ],
                 );
                 if adblock_dns {
@@ -418,6 +421,229 @@ pub fn deploy_stick(
             )
         },
     }
+}
+
+/// Installs an APK via ADB, automatically handling a one-time signature migration
+/// (e.g., upgrading from a local debug keystore to the persistent release keystore).
+fn install_apk_with_key_migration(
+    target: &str,
+    apk_str: &str,
+    steps: &mut Vec<String>,
+) -> Result<(), String> {
+    match run_cmd("adb", &["-s", target, "install", "-r", "-g", apk_str]) {
+        Ok(out) if out.to_ascii_lowercase().contains("success") => {
+            steps.push("✓ Installed org.opentv.shell on TV stick!".into());
+            Ok(())
+        }
+        Ok(out) => {
+            steps.push(format!("adb install output: {}", out.trim()));
+            Err(format!(
+                "APK install did not report Success: {}",
+                out.trim()
+            ))
+        }
+        Err(err) if err.contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE") => {
+            steps.push(
+                "Detected signing key migration (debug → release); replacing debug build cleanly..."
+                    .into(),
+            );
+            let _ = run_cmd("adb", &["-s", target, "uninstall", "org.opentv.shell"]);
+            match run_cmd("adb", &["-s", target, "install", "-g", apk_str]) {
+                Ok(out) if out.to_ascii_lowercase().contains("success") => {
+                    steps.push("✓ Installed release-signed org.opentv.shell on TV stick!".into());
+                    Ok(())
+                }
+                Ok(out) => Err(format!(
+                    "APK reinstall did not report Success: {}",
+                    out.trim()
+                )),
+                Err(e) => Err(format!(
+                    "Failed to install OpenTV APK after key migration: {}",
+                    e.trim()
+                )),
+            }
+        }
+        Err(err) => Err(format!("Failed to install OpenTV APK: {}", err.trim())),
+    }
+}
+
+/// Updates an Android TV / Fire TV stick directly from a signed GitHub Release APK.
+/// Requires ZERO local Java or Android SDK — just `curl` + `adb`!
+pub fn update_stick_from_release(
+    address: &str,
+    repo: &str,
+    version: Option<&str>,
+) -> StickDeployResult {
+    let mut steps = Vec::new();
+    let trimmed = address.trim();
+    if trimmed.is_empty() {
+        return StickDeployResult {
+            steps,
+            success: false,
+            message:
+                "Specify a TV stick IP (e.g. `opentv update --stick 192.168.1.42`) or `--all`."
+                    .into(),
+        };
+    }
+    if !tool_exists("adb") {
+        return StickDeployResult {
+            steps,
+            success: false,
+            message: "Android `adb` CLI not found in PATH.".into(),
+        };
+    }
+    if !tool_exists("curl") {
+        return StickDeployResult {
+            steps,
+            success: false,
+            message: "`curl` is required to download GitHub Release APKs.".into(),
+        };
+    }
+
+    let target = if trimmed.contains(':') {
+        trimmed.to_string()
+    } else {
+        format!("{trimmed}:5555")
+    };
+
+    let (apk_url, sums_url, label) = match version {
+        Some(tag) => {
+            let norm = if tag.starts_with('v') {
+                tag.to_string()
+            } else {
+                format!("v{tag}")
+            };
+            (
+                format!("https://github.com/{repo}/releases/download/{norm}/opentv-shell.apk"),
+                format!("https://github.com/{repo}/releases/download/{norm}/SHA256SUMS.txt"),
+                norm,
+            )
+        }
+        None => (
+            format!("https://github.com/{repo}/releases/latest/download/opentv-shell.apk"),
+            format!("https://github.com/{repo}/releases/latest/download/SHA256SUMS.txt"),
+            "latest".to_string(),
+        ),
+    };
+
+    let tmp_dir = std::env::temp_dir().join("opentv-ota-cli");
+    let _ = std::fs::create_dir_all(&tmp_dir);
+    let apk_path = tmp_dir.join("opentv-shell.apk");
+    let sums_path = tmp_dir.join("SHA256SUMS.txt");
+    let apk_str = apk_path.to_string_lossy().to_string();
+    let sums_str = sums_path.to_string_lossy().to_string();
+
+    steps.push(format!("Downloading OpenTV Shell ({label}) from {repo}..."));
+    if let Err(err) = run_cmd("curl", &["-fsSL", "-o", &apk_str, &apk_url]) {
+        return StickDeployResult {
+            steps,
+            success: false,
+            message: format!("Could not download {apk_url}: {}", err.trim()),
+        };
+    }
+
+    // Verify SHA-256 if SHA256SUMS.txt is available alongside the release
+    if run_cmd("curl", &["-fsSL", "-o", &sums_str, &sums_url]).is_ok()
+        && let Ok(sums_txt) = std::fs::read_to_string(&sums_path)
+        && let Some(expected) = parse_sha256_entry(&sums_txt, "opentv-shell.apk")
+        && let Some(actual) = compute_file_sha256(&apk_str)
+    {
+        if !expected.eq_ignore_ascii_case(&actual) {
+            return StickDeployResult {
+                steps,
+                success: false,
+                message: format!("SHA-256 verification failed! expected {expected}, got {actual}"),
+            };
+        }
+        steps.push(format!("✓ Verified SHA-256 ({}…)", &actual[..12]));
+    }
+
+    match run_cmd("adb", &["connect", &target]) {
+        Ok(out) => steps.push(format!("adb connect: {}", out.trim())),
+        Err(err) => {
+            return StickDeployResult {
+                steps,
+                success: false,
+                message: format!("Failed to connect to {target}: {}", err.trim()),
+            };
+        }
+    }
+
+    if let Err(msg) = install_apk_with_key_migration(&target, &apk_str, &mut steps) {
+        return StickDeployResult {
+            steps,
+            success: false,
+            message: msg,
+        };
+    }
+
+    let _ = run_cmd(
+        "adb",
+        &[
+            "-s",
+            &target,
+            "shell",
+            "pm",
+            "grant",
+            "org.opentv.shell",
+            "android.permission.WRITE_SECURE_SETTINGS",
+        ],
+    );
+    let _ = run_cmd(
+        "adb",
+        &[
+            "-s",
+            &target,
+            "shell",
+            "appops",
+            "set",
+            "org.opentv.shell",
+            "REQUEST_INSTALL_PACKAGES",
+            "allow",
+        ],
+    );
+    let _ = run_cmd(
+        "adb",
+        &[
+            "-s",
+            &target,
+            "shell",
+            "am",
+            "start",
+            "-n",
+            "org.opentv.shell/.MainActivity",
+        ],
+    );
+    steps.push("✓ Relaunched updated OpenTV Shell live on your TV!".into());
+
+    StickDeployResult {
+        steps,
+        success: true,
+        message: format!("Updated OpenTV ({label}) on {target}!"),
+    }
+}
+
+fn parse_sha256_entry(sums: &str, filename: &str) -> Option<String> {
+    for line in sums.lines() {
+        let trimmed = line.trim();
+        if trimmed.ends_with(filename) {
+            let hash = trimmed.split_whitespace().next()?;
+            if hash.len() == 64 {
+                return Some(hash.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn compute_file_sha256(path: &str) -> Option<String> {
+    if let Ok(out) = run_cmd("shasum", &["-a", "256", path]) {
+        return out.split_whitespace().next().map(String::from);
+    }
+    if let Ok(out) = run_cmd("sha256sum", &[path]) {
+        return out.split_whitespace().next().map(String::from);
+    }
+    None
 }
 
 pub fn build_android_apk_with_blade(
