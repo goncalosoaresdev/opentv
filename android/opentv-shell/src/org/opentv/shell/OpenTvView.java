@@ -92,26 +92,47 @@ public final class OpenTvView extends View {
         final String id;
         final String label;
         final String value;
+        final String badge;
+        final boolean badgePositive;
         float focusT = 0f;
         float focusVel = 0f;
 
-        SettingOption(String id, String label, String value) {
+        SettingOption(String id, String label, String value, String badge, boolean badgePositive) {
             this.id = id;
             this.label = label;
             this.value = value;
+            this.badge = badge;
+            this.badgePositive = badgePositive;
+        }
+    }
+
+    static final class SettingSection {
+        final String id;
+        final String title;
+        final String subtitle;
+        final List<SettingOption> items = new ArrayList<>();
+        float focusT = 0f;
+        float focusVel = 0f;
+
+        SettingSection(String id, String title, String subtitle) {
+            this.id = id;
+            this.title = title;
+            this.subtitle = subtitle;
         }
     }
 
     private final List<RailApp> mainApps = new ArrayList<>();
     private final List<RailApp> allInstalledApps = new ArrayList<>();
     private final List<RailApp> utilItems = new ArrayList<>();
-    private final List<SettingOption> settingsItems = new ArrayList<>();
+    private final List<SettingSection> settingsSections = new ArrayList<>();
 
     private int activeScreen = SCREEN_HOME;
     private int activeZone = ZONE_MAIN_RAIL;
     private int mainIndex = 0;
     private int utilIndex = 0;
-    private int settingsIndex = 0;
+    private int settingsPane = 0; // 0 = left section sidebar, 1 = right options list
+    private int settingsSectionIndex = 0;
+    private int settingsItemIndex = 0;
     private int companionBtnIndex = 0;
 
     // Blade-compiled theme & layout parameters (loaded from assets/opentv.bundle.json!)
@@ -715,36 +736,122 @@ public final class OpenTvView extends View {
     }
 
     private void rebuildSettings() {
-        settingsItems.clear();
+        // Preserve existing spring state across refreshes so pills never jump on live updates
+        Map<String, Float> prevSecT = new HashMap<>();
+        Map<String, Float> prevOptT = new HashMap<>();
+        for (SettingSection sec : settingsSections) {
+            prevSecT.put(sec.id, sec.focusT);
+            for (SettingOption o : sec.items) prevOptT.put(o.id, o.focusT);
+        }
+
+        settingsSections.clear();
         Runtime rt = Runtime.getRuntime();
         long usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024);
-        String wpState = rawWallpaper != null ? "Custom Photo" : "Live Ambient Glow";
+        String wpState = rawWallpaper != null ? "Custom Photo  •  OK to reset" : "Live Ambient Glow";
         ActivityManager.MemoryInfo mi = readMemoryInfo();
         long availMb = mi != null ? mi.availMem / (1024L * 1024L) : 0L;
         long totalMb = mi != null ? mi.totalMem / (1024L * 1024L) : 0L;
         String ramLabel = totalMb > 0
-                ? availMb + " MB free / " + totalMb + " MB  (OK to close)"
-                : "Tap OK to free RAM";
+                ? availMb + " MB free of " + totalMb + " MB"
+                : "Close idle background apps";
 
-        settingsItems.add(new SettingOption("companion", "Phone Wallpaper & Remote", companionUrl.isEmpty() ? "Starting..." : companionUrl));
-        settingsItems.add(new SettingOption("adblock_dns", "Ad & Tracker Blocker (DNS)", getAdblockDnsLabel()));
-        settingsItems.add(new SettingOption("close_apps", "Close Background Apps", ramLabel));
-        settingsItems.add(new SettingOption("reset_wp", "Wallpaper Mode", wpState + "  (OK to reset)"));
-        settingsItems.add(new SettingOption("android_settings", "Android TV Settings", "System, Wi-Fi, Bluetooth"));
-        String homeValue = "Open Launcher Picker";
+        // Section 1: Appearance & Companion
+        SettingSection appearance = new SettingSection(
+                "appearance", "Appearance", "Ambient wallpaper & phone companion"
+        );
+        appearance.items.add(new SettingOption(
+                "companion",
+                "Phone Wallpaper & Remote",
+                companionUrl.isEmpty() ? "Starting LAN server..." : companionUrl,
+                "QR CODE",
+                false
+        ));
+        appearance.items.add(new SettingOption(
+                "reset_wp",
+                "Wallpaper Mode",
+                wpState,
+                rawWallpaper != null ? "PHOTO" : "GLOW",
+                rawWallpaper != null
+        ));
+        settingsSections.add(appearance);
+
+        // Section 2: Privacy & Performance
+        SettingSection performance = new SettingSection(
+                "performance", "Performance", "Zero-RAM ad blocking & stick memory"
+        );
+        boolean dnsOn = isAdblockDnsActive();
+        performance.items.add(new SettingOption(
+                "adblock_dns",
+                "Ad & Tracker Blocker (DNS)",
+                dnsOn ? getActivePrivateDnsHost() + "  •  0 MB RAM" : "Disabled  •  OK to enable " + DEFAULT_ADBLOCK_DNS,
+                dnsOn ? "ON" : "OFF",
+                dnsOn
+        ));
+        performance.items.add(new SettingOption(
+                "close_apps",
+                "Close Background Apps",
+                ramLabel,
+                "FREE RAM",
+                false
+        ));
+        performance.items.add(new SettingOption(
+                "mem",
+                "OpenTV Engine",
+                usedMb + " MB Heap  •  60fps GLES 2.0",
+                "HEALTHY",
+                true
+        ));
+        settingsSections.add(performance);
+
+        // Section 3: System & Launcher
+        SettingSection system = new SettingSection(
+                "system", "System", "Default Home launcher & Android TV settings"
+        );
+        boolean isDefaultHome = false;
+        String homeDesc = "Open Android launcher switcher";
         if (getContext() instanceof MainActivity) {
             MainActivity act = (MainActivity) getContext();
             String curPkg = act.getCurrentDefaultHomePackage();
             if (getContext().getPackageName().equals(curPkg)) {
-                homeValue = "Active ✓ (Home button opens OpenTV)";
+                isDefaultHome = true;
+                homeDesc = "Home button launches OpenTV directly";
             } else {
-                homeValue = "Current: " + act.getCurrentDefaultHomeLabel() + "  (OK to switch)";
+                homeDesc = "Current: " + act.getCurrentDefaultHomeLabel() + "  •  OK to switch";
             }
         }
-        settingsItems.add(new SettingOption("default_home", "Set OpenTV as Default Home", homeValue));
-        settingsItems.add(new SettingOption("mem", "OpenTV Engine Memory", usedMb + " MB Heap • 60fps GLES"));
-        if (!settingsItems.isEmpty() && settingsIndex < settingsItems.size()) {
-            settingsItems.get(settingsIndex).focusT = 1f;
+        system.items.add(new SettingOption(
+                "default_home",
+                "Default Home Launcher",
+                homeDesc,
+                isDefaultHome ? "ACTIVE" : "SWITCH",
+                isDefaultHome
+        ));
+        system.items.add(new SettingOption(
+                "android_settings",
+                "Android TV Settings",
+                "Wi-Fi, Bluetooth, Display & Accounts",
+                "OPEN",
+                false
+        ));
+        settingsSections.add(system);
+
+        // Clamp indices & restore spring states cleanly
+        if (settingsSectionIndex >= settingsSections.size()) {
+            settingsSectionIndex = Math.max(0, settingsSections.size() - 1);
+        }
+        SettingSection curSec = settingsSections.get(settingsSectionIndex);
+        if (settingsItemIndex >= curSec.items.size()) {
+            settingsItemIndex = Math.max(0, curSec.items.size() - 1);
+        }
+        for (int i = 0; i < settingsSections.size(); i++) {
+            SettingSection sec = settingsSections.get(i);
+            Float st = prevSecT.get(sec.id);
+            sec.focusT = st != null ? st : (i == settingsSectionIndex ? 1f : 0f);
+            for (int j = 0; j < sec.items.size(); j++) {
+                SettingOption opt = sec.items.get(j);
+                Float ot = prevOptT.get(opt.id);
+                opt.focusT = ot != null ? ot : (settingsPane == 1 && i == settingsSectionIndex && j == settingsItemIndex ? 1f : 0f);
+            }
         }
     }
 
@@ -805,9 +912,11 @@ public final class OpenTvView extends View {
                 } else if (activeZone == ZONE_UTIL_RAIL) {
                     String id = utilItems.get(utilIndex).id;
                     if ("settings".equals(id)) {
+                        settingsPane = 0;
+                        settingsSectionIndex = 0;
+                        settingsItemIndex = 0;
                         rebuildSettings();
                         activeScreen = SCREEN_SETTINGS;
-                        settingsIndex = 0;
                     } else if ("sources".equals(id)) {
                         openTvInputs();
                     }
@@ -822,19 +931,57 @@ public final class OpenTvView extends View {
     }
 
     private boolean handleSettingsKey(int keyCode) {
+        if (settingsSections.isEmpty()) return false;
+        SettingSection curSec = settingsSections.get(settingsSectionIndex);
+
         switch (keyCode) {
             case KeyEvent.KEYCODE_DPAD_UP:
-                if (settingsIndex > 0) settingsIndex--;
+                if (settingsPane == 0) {
+                    if (settingsSectionIndex > 0) {
+                        settingsSectionIndex--;
+                        settingsItemIndex = 0;
+                    }
+                } else {
+                    if (settingsItemIndex > 0) settingsItemIndex--;
+                }
                 invalidate();
                 return true;
             case KeyEvent.KEYCODE_DPAD_DOWN:
-                if (settingsIndex < settingsItems.size() - 1) settingsIndex++;
+                if (settingsPane == 0) {
+                    if (settingsSectionIndex < settingsSections.size() - 1) {
+                        settingsSectionIndex++;
+                        settingsItemIndex = 0;
+                    }
+                } else {
+                    if (settingsItemIndex < curSec.items.size() - 1) settingsItemIndex++;
+                }
                 invalidate();
+                return true;
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                if (settingsPane == 0 && !curSec.items.isEmpty()) {
+                    settingsPane = 1;
+                    if (settingsItemIndex >= curSec.items.size()) settingsItemIndex = 0;
+                    invalidate();
+                }
+                return true;
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+                if (settingsPane == 1) {
+                    settingsPane = 0;
+                    invalidate();
+                }
                 return true;
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
-                if (settingsIndex < settingsItems.size()) {
-                    String id = settingsItems.get(settingsIndex).id;
+                if (settingsPane == 0) {
+                    if (!curSec.items.isEmpty()) {
+                        settingsPane = 1;
+                        if (settingsItemIndex >= curSec.items.size()) settingsItemIndex = 0;
+                        invalidate();
+                    }
+                    return true;
+                }
+                if (settingsItemIndex < curSec.items.size()) {
+                    String id = curSec.items.get(settingsItemIndex).id;
                     if ("reset_wp".equals(id)) {
                         clearWallpaper();
                     } else if ("adblock_dns".equals(id)) {
@@ -861,7 +1008,11 @@ public final class OpenTvView extends View {
                 }
                 return true;
             case KeyEvent.KEYCODE_BACK:
-                activeScreen = SCREEN_HOME;
+                if (settingsPane == 1) {
+                    settingsPane = 0;
+                } else {
+                    activeScreen = SCREEN_HOME;
+                }
                 invalidate();
                 return true;
             default:
@@ -919,16 +1070,23 @@ public final class OpenTvView extends View {
         }
     }
 
-    private String getAdblockDnsLabel() {
+    private boolean isAdblockDnsActive() {
         try {
             String mode = Settings.Global.getString(getContext().getContentResolver(), "private_dns_mode");
             String host = Settings.Global.getString(getContext().getContentResolver(), "private_dns_specifier");
-            if ("hostname".equals(mode) && host != null && !host.isEmpty()) {
-                return "ON ✓ (" + host + ")  • OK to toggle";
-            }
+            return "hostname".equals(mode) && host != null && !host.isEmpty();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private String getActivePrivateDnsHost() {
+        try {
+            String host = Settings.Global.getString(getContext().getContentResolver(), "private_dns_specifier");
+            if (host != null && !host.isEmpty()) return host;
         } catch (Throwable ignored) {
         }
-        return "OFF  • OK to enable (" + DEFAULT_ADBLOCK_DNS + ")";
+        return DEFAULT_ADBLOCK_DNS;
     }
 
     private void toggleAdblockDns() {
@@ -1117,12 +1275,23 @@ public final class OpenTvView extends View {
             if (stepSpring(springTmp, tgt, dt, 0.005f)) animMoving = true;
             u.focusT = springTmp[0]; u.focusVel = springTmp[1];
         }
-        for (int i = 0; i < settingsItems.size(); i++) {
-            SettingOption s = settingsItems.get(i);
-            springTmp[0] = s.focusT; springTmp[1] = s.focusVel;
-            float tgt = (activeScreen == SCREEN_SETTINGS && i == settingsIndex) ? 1f : 0f;
-            if (stepSpring(springTmp, tgt, dt, 0.005f)) animMoving = true;
-            s.focusT = springTmp[0]; s.focusVel = springTmp[1];
+        for (int i = 0; i < settingsSections.size(); i++) {
+            SettingSection sec = settingsSections.get(i);
+            springTmp[0] = sec.focusT; springTmp[1] = sec.focusVel;
+            float secTgt = (activeScreen == SCREEN_SETTINGS && i == settingsSectionIndex) ? 1f : 0f;
+            if (stepSpring(springTmp, secTgt, dt, 0.005f)) animMoving = true;
+            sec.focusT = springTmp[0]; sec.focusVel = springTmp[1];
+
+            for (int j = 0; j < sec.items.size(); j++) {
+                SettingOption s = sec.items.get(j);
+                springTmp[0] = s.focusT; springTmp[1] = s.focusVel;
+                float tgt = (activeScreen == SCREEN_SETTINGS
+                        && settingsPane == 1
+                        && i == settingsSectionIndex
+                        && j == settingsItemIndex) ? 1f : 0f;
+                if (stepSpring(springTmp, tgt, dt, 0.005f)) animMoving = true;
+                s.focusT = springTmp[0]; s.focusVel = springTmp[1];
+            }
         }
 
         // Step vertical carousel scroll spring (0.4px settle threshold = crisp snap, zero endless redraws!)
@@ -1376,60 +1545,176 @@ public final class OpenTvView extends View {
     }
 
     private void drawSettingsOverlay(Canvas canvas, int w, int h, float sx, float sy) {
-        canvas.drawColor(Color.argb(145, 6, 6, 10));
+        if (settingsSections.isEmpty()) return;
+        canvas.drawColor(Color.argb(165, 6, 6, 10));
 
-        float left = 96f * sx;
-        float rowW = 980f * sx;
-        float rowH = 76f * sy;
-        float gap = 12f * sy;
-        float headerY = 166f * sy;
+        float left = 84f * sx;
+        float sidebarW = 360f * sx;
+        float contentLeft = left + sidebarW + 76f * sx;
+        float contentW = Math.min(1160f * sx, w - contentLeft - 84f * sx);
+        float headerY = 174f * sy;
 
-        drawCachedIcon(canvas, "settings", null, left + 26f * sx, headerY - 18f * sy, 48f * sy, 255);
+        // Top-left Settings Title
+        drawCachedIcon(canvas, "settings", null, left + 26f * sx, headerY - 18f * sy, 46f * sy, 255);
         textPaint.setTypeface(tfBold);
-        textPaint.setTextSize(56f * sy);
+        textPaint.setTextSize(54f * sy);
         textPaint.setTextAlign(Paint.Align.LEFT);
         textPaint.setColor(Color.WHITE);
         canvas.drawText("Settings", left + 74f * sx, headerY, textPaint);
 
-        float startY = headerY + 56f * sy;
-        for (int i = 0; i < settingsItems.size(); i++) {
-            SettingOption opt = settingsItems.get(i);
-            float ft = Math.max(0f, Math.min(1f, opt.focusT));
-            float scale = 1.0f + 0.035f * ft;
-            float y = startY + i * (rowH + gap);
+        // Subtle vertical divider between section sidebar and right options stage
+        fillPaint.setShader(null);
+        fillPaint.setColor(Color.argb(32, 255, 255, 255));
+        canvas.drawRect(left + sidebarW + 34f * sx, headerY + 46f * sy, left + sidebarW + 35.5f * sx, h - 120f * sy, fillPaint);
+
+        // 1. Left Section Sidebar
+        float secStartY = headerY + 76f * sy;
+        float secH = 86f * sy;
+        float secGap = 14f * sy;
+        for (int i = 0; i < settingsSections.size(); i++) {
+            SettingSection sec = settingsSections.get(i);
+            float ft = Math.max(0f, Math.min(1f, sec.focusT));
+            boolean isFocusedInSidebar = (settingsPane == 0 && i == settingsSectionIndex);
+            float pillStrength = isFocusedInSidebar ? ft : ft * 0.42f;
+            float scale = 1.0f + (isFocusedInSidebar ? 0.045f * ft : 0f);
+            float y = secStartY + i * (secH + secGap);
+            float cy = y + secH * 0.5f;
 
             canvas.save();
-            canvas.scale(scale, scale, left + rowW * 0.16f, y + rowH * 0.5f);
-
-            tmpRect.set(left, y, left + rowW, y + rowH);
-            fillPaint.setShader(null);
-            fillPaint.setColor(Color.argb(Math.round(14 + 44 * ft), 255, 255, 255));
-            canvas.drawRoundRect(tmpRect, 20f * sy, 20f * sy, fillPaint);
-
-            if (ft > 0.02f) {
-                strokePaint.setShader(null);
-                strokePaint.setStrokeWidth(1.6f * sx);
-                strokePaint.setColor(Color.argb(Math.round(125 * ft), 255, 255, 255));
-                canvas.drawRoundRect(tmpRect, 20f * sy, 20f * sy, strokePaint);
+            if (scale > 1.001f) {
+                canvas.scale(scale, scale, left + sidebarW * 0.2f, cy);
+            }
+            if (pillStrength > 0.01f) {
+                tmpRect.set(left, y, left + sidebarW, y + secH);
+                drawFrostedGlassPill(canvas, tmpRect, 22f * sy, pillStrength, sx);
             }
 
-            float cy = y + rowH * 0.5f;
+            // Accent indicator bar when active section is opened on the right pane
+            if (i == settingsSectionIndex && settingsPane == 1) {
+                fillPaint.setShader(null);
+                fillPaint.setColor(Color.argb(220, 255, 255, 255));
+                tmpRect.set(left + 12f * sx, y + 22f * sy, left + 17f * sx, y + secH - 22f * sy);
+                canvas.drawRoundRect(tmpRect, 3f * sx, 3f * sx, fillPaint);
+            }
+
             textPaint.setTypeface(tfBold);
-            textPaint.setTextSize(28f * sy);
+            textPaint.setTextSize(32f * sy);
             textPaint.setTextAlign(Paint.Align.LEFT);
-            textPaint.setColor(Color.argb(Math.round(205 + 50 * ft), 255, 255, 255));
+            int alpha = Math.round(165 + 90 * ft);
+            textPaint.setColor(Color.argb(alpha, 255, 255, 255));
             Paint.FontMetrics fm = textPaint.getFontMetrics();
-            canvas.drawText(opt.label, left + 34f * sx, cy - (fm.ascent + fm.descent) * 0.5f, textPaint);
+            canvas.drawText(sec.title, left + 34f * sx, cy - (fm.ascent + fm.descent) * 0.5f, textPaint);
+
+            // Subtle chevron hint when focused in sidebar
+            if (isFocusedInSidebar && ft > 0.2f) {
+                textPaint.setTypeface(tfNormal);
+                textPaint.setTextSize(26f * sy);
+                textPaint.setTextAlign(Paint.Align.RIGHT);
+                textPaint.setColor(Color.argb(Math.round(190 * ft), 255, 255, 255));
+                canvas.drawText("›", left + sidebarW - 26f * sx, cy - (fm.ascent + fm.descent) * 0.5f, textPaint);
+            }
+            canvas.restore();
+        }
+
+        // 2. Right Active Section Stage
+        SettingSection activeSec = settingsSections.get(settingsSectionIndex);
+        textPaint.setTypeface(tfBold);
+        textPaint.setTextSize(19f * sy);
+        textPaint.setTextAlign(Paint.Align.LEFT);
+        textPaint.setColor(Color.argb(150, 228, 228, 235));
+        canvas.drawText(activeSec.title.toUpperCase(Locale.US), contentLeft + 6f * sx, secStartY + 12f * sy, textPaint);
+
+        textPaint.setTypeface(tfNormal);
+        textPaint.setTextSize(25f * sy);
+        textPaint.setColor(Color.argb(185, 212, 212, 218));
+        canvas.drawText(activeSec.subtitle, contentLeft + 6f * sx, secStartY + 50f * sy, textPaint);
+
+        float optStartY = secStartY + 96f * sy;
+        float optH = 112f * sy;
+        float optGap = 18f * sy;
+
+        for (int j = 0; j < activeSec.items.size(); j++) {
+            SettingOption opt = activeSec.items.get(j);
+            float ft = Math.max(0f, Math.min(1f, opt.focusT));
+            float scale = 1.0f + 0.032f * ft;
+            float y = optStartY + j * (optH + optGap);
+            float cy = y + optH * 0.5f;
+
+            canvas.save();
+            if (scale > 1.001f) {
+                canvas.scale(scale, scale, contentLeft + contentW * 0.16f, cy);
+            }
+
+            tmpRect.set(contentLeft, y, contentLeft + contentW, y + optH);
+            if (ft > 0.01f) {
+                drawFrostedGlassPill(canvas, tmpRect, 24f * sy, ft, sx);
+            } else {
+                fillPaint.setShader(null);
+                fillPaint.setColor(Color.argb(24, 255, 255, 255));
+                canvas.drawRoundRect(tmpRect, 24f * sy, 24f * sy, fillPaint);
+                strokePaint.setShader(null);
+                strokePaint.setStrokeWidth(1.0f * sx);
+                strokePaint.setColor(Color.argb(28, 255, 255, 255));
+                canvas.drawRoundRect(tmpRect, 24f * sy, 24f * sy, strokePaint);
+            }
+
+            // Two-line option title + calm description
+            textPaint.setTypeface(tfBold);
+            textPaint.setTextSize(30f * sy);
+            textPaint.setTextAlign(Paint.Align.LEFT);
+            textPaint.setColor(Color.argb(Math.round(215 + 40 * ft), 255, 255, 255));
+            canvas.drawText(opt.label, contentLeft + 36f * sx, y + 48f * sy, textPaint);
 
             textPaint.setTypeface(tfNormal);
             textPaint.setTextSize(22f * sy);
-            textPaint.setTextAlign(Paint.Align.RIGHT);
-            textPaint.setColor(Color.argb(Math.round(165 + 75 * ft), 228, 228, 231));
-            Paint.FontMetrics fm2 = textPaint.getFontMetrics();
-            canvas.drawText(opt.value, left + rowW - 34f * sx, cy - (fm2.ascent + fm2.descent) * 0.5f, textPaint);
+            textPaint.setColor(Color.argb(Math.round(165 + 65 * ft), 220, 222, 230));
+            canvas.drawText(opt.value, contentLeft + 36f * sx, y + 84f * sy, textPaint);
+
+            // Right-aligned crisp status badge pill
+            if (opt.badge != null && !opt.badge.isEmpty()) {
+                textPaint.setTypeface(tfBold);
+                textPaint.setTextSize(19f * sy);
+                textPaint.setTextAlign(Paint.Align.CENTER);
+                float bw = textPaint.measureText(opt.badge) + 34f * sx;
+                float bh = 42f * sy;
+                float bx = contentLeft + contentW - 32f * sx - bw;
+                float by = cy - bh * 0.5f;
+
+                tmpRect.set(bx, by, bx + bw, by + bh);
+                fillPaint.setShader(null);
+                if (opt.badgePositive) {
+                    fillPaint.setColor(Color.argb(Math.round(58 + 30 * ft), 16, 185, 129));
+                } else {
+                    fillPaint.setColor(Color.argb(Math.round(28 + 24 * ft), 255, 255, 255));
+                }
+                canvas.drawRoundRect(tmpRect, 21f * sy, 21f * sy, fillPaint);
+
+                strokePaint.setShader(null);
+                strokePaint.setStrokeWidth(1.2f * sx);
+                if (opt.badgePositive) {
+                    strokePaint.setColor(Color.argb(175, 52, 211, 153));
+                } else {
+                    strokePaint.setColor(Color.argb(Math.round(60 + 50 * ft), 255, 255, 255));
+                }
+                canvas.drawRoundRect(tmpRect, 21f * sy, 21f * sy, strokePaint);
+
+                textPaint.setColor(opt.badgePositive ? Color.rgb(110, 231, 183) : Color.argb(Math.round(215 + 40 * ft), 255, 255, 255));
+                Paint.FontMetrics bfm = textPaint.getFontMetrics();
+                canvas.drawText(opt.badge, bx + bw * 0.5f, cy - (bfm.ascent + bfm.descent) * 0.5f, textPaint);
+            }
 
             canvas.restore();
         }
+
+        // Calm bottom D-pad hint
+        textPaint.setTypeface(tfNormal);
+        textPaint.setTextSize(20f * sy);
+        textPaint.setTextAlign(Paint.Align.LEFT);
+        textPaint.setColor(Color.argb(125, 255, 255, 255));
+        String hint = settingsPane == 0
+                ? "↑ ↓  Sections     → / OK  Open     Back  Home"
+                : "↑ ↓  Select     OK  Activate     ← / Back  Sections";
+        canvas.drawText(hint, left + 4f * sx, h - 56f * sy, textPaint);
     }
 
     private void drawCompanionOverlay(Canvas canvas, int w, int h, float sx, float sy) {
