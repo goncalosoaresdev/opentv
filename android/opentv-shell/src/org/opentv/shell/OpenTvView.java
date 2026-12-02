@@ -1,5 +1,6 @@
 package org.opentv.shell;
 
+import android.app.ActivityManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -717,7 +718,15 @@ public final class OpenTvView extends View {
         Runtime rt = Runtime.getRuntime();
         long usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024);
         String wpState = rawWallpaper != null ? "Custom Photo" : "Live Ambient Glow";
+        ActivityManager.MemoryInfo mi = readMemoryInfo();
+        long availMb = mi != null ? mi.availMem / (1024L * 1024L) : 0L;
+        long totalMb = mi != null ? mi.totalMem / (1024L * 1024L) : 0L;
+        String ramLabel = totalMb > 0
+                ? availMb + " MB free / " + totalMb + " MB  (OK to close)"
+                : "Tap OK to free RAM";
+
         settingsItems.add(new SettingOption("companion", "Phone Wallpaper & Remote", companionUrl.isEmpty() ? "Starting..." : companionUrl));
+        settingsItems.add(new SettingOption("close_apps", "Close Background Apps", ramLabel));
         settingsItems.add(new SettingOption("reset_wp", "Wallpaper Mode", wpState + "  (OK to reset)"));
         settingsItems.add(new SettingOption("android_settings", "Android TV Settings", "System, Wi-Fi, Bluetooth"));
         String homeValue = "Open Launcher Picker";
@@ -826,6 +835,8 @@ public final class OpenTvView extends View {
                     String id = settingsItems.get(settingsIndex).id;
                     if ("reset_wp".equals(id)) {
                         clearWallpaper();
+                    } else if ("close_apps".equals(id)) {
+                        closeBackgroundApps();
                     } else if ("android_settings".equals(id)) {
                         try {
                             Intent i = new Intent(Settings.ACTION_SETTINGS);
@@ -902,6 +913,87 @@ public final class OpenTvView extends View {
         } else {
             showToast(name + " is not installed on this stick");
         }
+    }
+
+    private ActivityManager.MemoryInfo readMemoryInfo() {
+        try {
+            ActivityManager am = (ActivityManager) getContext().getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null) {
+                ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+                am.getMemoryInfo(mi);
+                return mi;
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    /**
+     * Force-closes background apps using Android's `killBackgroundProcesses` API to reclaim RAM
+     * on low-memory 1 GB TV sticks without touching OpenTV itself.
+     */
+    private void closeBackgroundApps() {
+        ActivityManager am = (ActivityManager) getContext().getSystemService(Context.ACTIVITY_SERVICE);
+        if (am == null) {
+            showToast("Memory manager unavailable");
+            return;
+        }
+
+        ActivityManager.MemoryInfo before = readMemoryInfo();
+        final long beforeMb = before != null ? before.availMem / (1024L * 1024L) : 0L;
+        String selfPkg = getContext().getPackageName();
+
+        Set<String> targets = new HashSet<>();
+        for (RailApp app : mainApps) {
+            if (app.pkg != null && !app.pkg.isEmpty() && !app.pkg.equals(selfPkg)) {
+                targets.add(app.pkg);
+            }
+        }
+        for (RailApp app : allInstalledApps) {
+            if (app.pkg != null && !app.pkg.isEmpty() && !app.pkg.equals(selfPkg)) {
+                targets.add(app.pkg);
+            }
+        }
+        try {
+            List<ActivityManager.RunningAppProcessInfo> procs = am.getRunningAppProcesses();
+            if (procs != null) {
+                for (ActivityManager.RunningAppProcessInfo p : procs) {
+                    if (p.pkgList != null) {
+                        for (String pkg : p.pkgList) {
+                            if (pkg != null && !pkg.equals(selfPkg) && !pkg.startsWith("com.android.systemui")) {
+                                targets.add(pkg);
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
+        int killed = 0;
+        for (String pkg : targets) {
+            try {
+                am.killBackgroundProcesses(pkg);
+                killed++;
+            } catch (Throwable ignored) {
+            }
+        }
+        System.gc();
+
+        final int closedCount = killed;
+        showToast("Closing background apps...");
+        postDelayed(() -> {
+            ActivityManager.MemoryInfo after = readMemoryInfo();
+            long afterMb = after != null ? after.availMem / (1024L * 1024L) : beforeMb;
+            long freedMb = Math.max(0L, afterMb - beforeMb);
+            rebuildSettings();
+            if (freedMb > 0L) {
+                showToast("Closed " + closedCount + " apps • Freed +" + freedMb + " MB (" + afterMb + " MB free)");
+            } else {
+                showToast("Cleared " + closedCount + " background apps • " + afterMb + " MB free");
+            }
+            invalidate();
+        }, 320L);
     }
 
     private void openTvInputs() {
@@ -1247,10 +1339,10 @@ public final class OpenTvView extends View {
         canvas.drawColor(Color.argb(145, 6, 6, 10));
 
         float left = 96f * sx;
-        float rowW = 920f * sx;
-        float rowH = 88f * sy;
-        float gap = 16f * sy;
-        float headerY = 230f * sy;
+        float rowW = 960f * sx;
+        float rowH = 84f * sy;
+        float gap = 14f * sy;
+        float headerY = 190f * sy;
 
         drawCachedIcon(canvas, "settings", null, left + 26f * sx, headerY - 18f * sy, 48f * sy, 255);
         textPaint.setTypeface(tfBold);
