@@ -54,7 +54,7 @@ taffy = "0.16"
 thiserror = "2.0"
 toml = "1.2"
 ureq = "3.5"
-wgpu = "30.0"
+wgpu = "31.0"
 winit = "0.30"
 
 # Dev DX optimization: compile heavy GPU/text/image dependencies at -O2 once
